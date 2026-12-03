@@ -1,0 +1,42 @@
+# $CODEX_HOME/config.toml
+# File ini disalin apa adanya oleh .github/workflows/codex.yml (step "Configure Codex").
+# Jangan menaruh API key di sini: hanya nama env var lewat `env_key`.
+
+model_provider = "OpenAI"
+model = "gpt-6.1-sol"
+review_model = "gpt-6.1-sol"
+web_search = "live"
+model_reasoning_effort = "medium"
+
+# ---------------------------------------------------------------------------
+# Izin: Codex boleh mengedit file project sesuka hati (tanpa prompt approval).
+# Ini setara preset "Full Access" di Codex CLI, jadi workflow tidak perlu lagi
+# memakai flag --dangerously-bypass-approvals-and-sandbox.
+# ---------------------------------------------------------------------------
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+
+# Tabel ini hanya dipakai kalau sandbox_mode diubah ke "workspace-write".
+# Dengan begitu Codex tetap bisa menulis ke path tambahan di luar workspace
+# (isi `writable_roots` dengan path absolut) dan mengakses jaringan
+# (npm/pip/curl) untuk dependency atau unduhan aset.
+[sandbox_workspace_write]
+network_access = true
+writable_roots = []
+exclude_tmpdir_env_var = false
+exclude_slash_tmp = false
+
+[model_providers.OpenAI]
+name = "OpenAI"
+base_url = "https://api.xingchiapi.com/v1"
+model_catalog_url = "https://api.xingchiapi.com/v1/models"
+wire_api = "responses"
+requires_openai_auth = true
+env_key = "XINGCHIAPI_API_KEY"
+request_max_retries = 6
+stream_max_retries = 10
+stream_idle_timeout_ms = 300000
+
+[features]
+api_key_model_discovery = true
+goals = true
