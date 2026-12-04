@@ -173,3 +173,6 @@ Prioritaskan efisiensi CPU dan RAM karena rendering akan berjalan di GitHub-host
 Buat dokumentasi instalasi, konfigurasi, penggunaan lokal, GitHub Actions, serta troubleshooting.
 
 Mulai dengan memeriksa repository yang tersedia, lalu implementasikan sistem sampai menghasilkan satu video Shorts yang benar-benar bisa diputar.
+
+
+simpan video hasil testing nya ke folder media
