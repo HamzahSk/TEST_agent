@@ -1,0 +1,10 @@
+{
+  "canvas": {"width": 1080, "height": 1920},
+  "fps": 12,
+  "duration": 45,
+  "language": "id",
+  "visual_theme": "cinematic-neon",
+  "video": {"codec": "libx264", "pix_fmt": "yuv420p", "crf": 21, "bitrate": "6M"},
+  "audio": {"codec": "aac", "bitrate": "128k", "sample_rate": 44100},
+  "assets": {"remote_default": false, "max_bytes": 30000000}
+}

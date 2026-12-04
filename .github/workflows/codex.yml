@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   CODEX_CLI_VERSION: "0.166.0"
@@ -39,6 +39,23 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Codex boleh commit + push sendiri. Token dipakai ulang oleh `git push`
+          # di dalam sandbox (persist-credentials).
+          # PENTING: GITHUB_TOKEN TIDAK bisa membuat/mengubah file
+          # .github/workflows — butuh token dengan scope `workflow`.
+          # Set secret CODEX_PUSH_TOKEN (classic PAT: repo + workflow) supaya
+          # Codex bisa menambah workflow baru; kalau kosong dipakai GITHUB_TOKEN.
+          token: ${{ secrets.CODEX_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
+          persist-credentials: true
+          fetch-depth: 0
+
+      - name: Configure git identity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git config user.name "${GITHUB_ACTOR:-codex-bot}"
+          git config user.email "${GITHUB_ACTOR:-codex-bot}@users.noreply.github.com"
 
       - name: Restore Codex session cache
         uses: actions/cache/restore@v4
@@ -133,6 +150,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           echo "Working repository: $GITHUB_WORKSPACE"
+          echo "Branch: ${GITHUB_REF_NAME} (Codex boleh commit + push ke branch ini)"
 
           bash .github/scripts/run-codex-with-recovery.sh prompt.md
 
@@ -147,6 +165,8 @@ jobs:
           mkdir -p output_artifact codex_diagnostics
           : > output_artifact/deleted_files.txt
 
+          # Bandingkan ke base SHA (bukan HEAD) supaya perubahan yang sudah
+          # di-commit sendiri oleh Codex tetap ikut ke artifact.
           while IFS= read -r -d '' file; do
             if [[ -e "$file" || -L "$file" ]]; then
               mkdir -p "output_artifact/$(dirname "$file")"
@@ -154,7 +174,9 @@ jobs:
             else
               printf '%s\n' "$file" >> output_artifact/deleted_files.txt
             fi
-          done < <(git diff --cached --name-only -z)
+          done < <(git diff --name-only -z "$CODEX_BASE_SHA" -- .)
+
+          git diff --binary "$CODEX_BASE_SHA" -- . > output_artifact/codex-changes.patch || true
 
           if [[ -d "$CODEX_RECOVERY_DIR" ]]; then
             cp -a "$CODEX_RECOVERY_DIR/." codex_diagnostics/
@@ -169,6 +191,36 @@ jobs:
             mkdir -p codex_diagnostics/recovery-checkpoint
             cp -a "$CODEX_HOME/recovery-checkpoint/." codex_diagnostics/recovery-checkpoint/
           fi
+
+      - name: Commit and push leftover changes
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          branch="${GITHUB_REF_NAME}"
+
+          # Kalau Codex sudah commit sendiri, sisa perubahan biasanya kosong.
+          if ! git diff --quiet || ! git diff --cached --quiet \
+            || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then
+            git add -A
+            git commit -m "chore(codex): apply agent changes (${GITHUB_SHA:0:7}) [skip ci]"
+          fi
+
+          git fetch --no-tags origin "$branch" || true
+          ahead="$(git rev-list --count "origin/${branch}..HEAD" 2>/dev/null || echo 1)"
+
+          if (( ahead == 0 )); then
+            echo "Nothing to push: ${branch} is already up to date."
+            exit 0
+          fi
+
+          echo "Pushing ${ahead} commit(s) to ${branch}..."
+          if ! git push origin "HEAD:${branch}"; then
+            echo "::error::Push to ${branch} failed. Butuh secret CODEX_PUSH_TOKEN dengan scope 'repo' + 'workflow' (file .github/workflows), atau branch ${branch} sedang dilindungi."
+            exit 1
+          fi
+          echo "Pushed to ${branch}."
 
       - name: Save Codex session cache
         if: always()

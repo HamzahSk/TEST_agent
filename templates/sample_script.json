@@ -1,0 +1,10 @@
+{
+  "title": "Kebiasaan kecil, dampak besar",
+  "segments": [
+    {"text": "Kebiasaan kecil sering terlihat biasa saja.", "emphasis": "headline", "visual_hint": "title"},
+    {"text": "Namun pengulangan yang konsisten menciptakan hasil yang tidak biasa.", "visual_hint": "abstract"},
+    {"text": "Mulai dari satu persen setiap hari, lalu ukur kemajuannya.", "visual_hint": "statistic"},
+    {"text": "Momentum tumbuh ketika langkah kecil tidak pernah terputus.", "emphasis": "quote", "visual_hint": "quote"},
+    {"text": "Simpan video ini dan mulai satu kebiasaan hari ini.", "emphasis": "cta", "visual_hint": "cta"}
+  ]
+}

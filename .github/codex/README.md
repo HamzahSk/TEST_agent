@@ -30,6 +30,46 @@ Kalau ingin lebih ketat, ganti `sandbox_mode` menjadi `workspace-write`;
 tabel `[sandbox_workspace_write]` di file ini sudah menyiapkan
 `network_access = true` dan `writable_roots` untuk path tambahan.
 
+## Commit & push: Codex yang melakukan
+
+Codex **boleh commit dan push sendiri** ke branch yang sedang dicekout. Aturan
+lengkapnya ada di `AGENTS.md` (dibaca otomatis oleh Codex). Ringkasnya:
+
+- Codex verifikasi dulu (test/lint), lalu `git add -A`, `git commit -m "... [skip ci]"`,
+  `git push origin HEAD:$GITHUB_REF_NAME`.
+- `[skip ci]` **wajib** supaya push tidak memicu loop workflow.
+- Tidak boleh `--force` / `reset --hard`.
+- Workflow tetap punya jaring pengaman: step *Commit and push leftover changes*
+  meng-commit sisa perubahan yang belum di-commit Codex, lalu push.
+
+### Secret yang dibutuhkan untuk push
+
+| Secret | Status | Isi |
+|--------|--------|-----|
+| `XINGCHIAPI_API_KEY` | wajib | API key provider model |
+| `CODEX_PUSH_TOKEN` | sangat disarankan | Classic PAT dengan scope **`repo` + `workflow`** (atau fine-grained PAT: *Contents: read/write* + *Workflows: read/write*) |
+
+**Kenapa file workflow "biasanya ditolak" — ini jawabannya:** GitHub melindungi
+file di `.github/workflows` secara terpisah. Token bawaan `GITHUB_TOKEN` di dalam
+Actions **tidak pernah** punya izin `workflows`, dan tidak ada blok
+`permissions:` yang bisa memberikannya. Push yang menyentuh
+`.github/workflows/*` ditolak dengan:
+
+```
+! [remote rejected] ... (refusing to allow a GitHub App to create or update
+  workflow `.github/workflows/x.yml` without `workflows` permission)
+```
+
+Repo ini **tidak punya `.gitignore`** dan `.github/` tidak di-ignore sama sekali
+(cek: `git check-ignore -v .github/workflows/codex.yml` → kosong). Jadi kalau
+`CODEX_PUSH_TOKEN` kosong, workflow tetap jalan dan tetap push file biasa (pakai
+`GITHUB_TOKEN` + `permissions: contents: write`), tapi penambahan/perubahan file
+workflow akan gagal.
+
+Catatan: push memakai `GITHUB_TOKEN` tidak memicu workflow lain; push memakai PAT
+memicu, tapi sudah dicegah oleh `[skip ci]`. Kalau branch dilindungi, beri izin
+bypass ke token itu atau jalankan dari branch kerja.
+
 ## Sesi: baru atau lanjut?
 
 Tidak ada lagi mode issue/komentar. Semua kendali lewat `prompt.md`.
@@ -71,8 +111,8 @@ log, bukan error.
 
 Alur per run: baca `prompt.md` → buang baris penanda session id → restore cache
 sesi + checkpoint → jalankan Codex (maks `CODEX_MAX_ATTEMPTS`, tiap percobaan
-`CODEX_ATTEMPT_TIMEOUT_MINUTES`) → simpan perubahan sebagai artifact →
-simpan session id ke `prompt.md`.
+`CODEX_ATTEMPT_TIMEOUT_MINUTES`) → kumpulkan perubahan + `codex-changes.patch` →
+commit/push sisa perubahan → simpan session id ke `prompt.md`.
 
 ## Artifact & output
 
@@ -81,8 +121,10 @@ simpan session id ke `prompt.md`.
 | `codex-output-*` | File yang diubah + `codex-changes.patch` (siap `git apply`) |
 | `codex-recovery-*` | Log percobaan, checkpoint, salinan `sessions/` untuk diagnosa |
 
-Perubahan file **tidak** di-commit otomatis; ambil dari artifact
-`codex-changes.patch`. Hanya `prompt.md` (session id) yang di-commit.
+Perubahan file **di-commit dan di-push** ke branch oleh Codex sendiri (atau oleh
+step *Commit and push leftover changes* sebagai cadangan). Artifact tetap diunggah
+sebagai backup + `codex-changes.patch` siap `git apply`. Hanya `prompt.md`
+(session id) yang di-commit oleh workflow.
 
 ## Ganti model / endpoint
 
