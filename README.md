@@ -85,3 +85,58 @@ Unit tests yang tidak membutuhkan jaringan/FFmpeg dapat dijalankan dengan `pytes
 pytest
 python -m ai_shorts_studio.cli --topic "Demo lokal" --duration 30
 ```
+
+## Timeline JSON dan batas implementasi
+
+Setelah render, edit `work/scenes.json` dan jalankan kembali dengan
+`--scenes-file work/scenes.json --duration 30`. Setiap scene memiliki `id`,
+`kind`, `text`, `subtitle`, `duration`, `layout`, `animation`, `accent`,
+`asset_path`, `transition`, dan `data`. Total durasi harus sama dengan input.
+Layout: `hero`, `split`, `chart`, `quote`, `cta`. Animasi: `zoom`, `slide-left`,
+`bars`, `parallax`, `scale`. Transisi yang diimplementasikan adalah fade melalui
+hitam, bukan overlapping crossfade. Grafik bawaan adalah ilustrasi langkah 01–04,
+bukan data statistik. Naskah bawaan adalah template editorial deterministik;
+untuk informasi spesifik gunakan naskah manual yang telah diperiksa atau provider remote.
+
+`asset_path` dapat menunjuk gambar PNG/JPEG atau footage video lokal. Untuk aset
+pihak ketiga, daftarkan sumber dan lisensinya melalui `AssetManager.register()`.
+Collector remote memerlukan jaringan; video contoh offline menggunakan abstract
+animation. Background video diekstrak maksimal 32 frame pada 2 FPS untuk menekan
+CPU dan disk; bukan playback footage dengan frame rate asli.
+
+TTS lokal dibangkitkan per scene lalu dipercepat bila perlu dan ditambah silence
+hingga slot scene selesai. Subtitle mengikuti slot scene, bukan word alignment
+Whisper. `--narration file.wav` menggunakan audio milik pengguna; pengguna perlu
+menyamakan timing narasinya dengan timeline. Musik dan efek transisi dibuat secara
+sintetis oleh modul audio sehingga tidak memerlukan unduhan musik berlisensi.
+
+Piper memerlukan executable `piper`, file `.onnx`, dan konfigurasi `.onnx.json`
+di sampingnya. Model harus dipilih pengguna sesuai bahasa dan lisensi; sistem
+tidak menganggap semua model Piper mendukung Indonesia. Simpan model di `models/`
+untuk cache workflow dan atur variable `PIPER_MODEL_PATH` ke path relatif tersebut.
+Jika model belum tersedia, workflow menggunakan espeak-ng Indonesia. Suara fallback
+ini robotik. Piper dan provider remote belum termasuk verifikasi end-to-end lokal.
+
+Secret opsional: `SCRIPT_API_KEY`, `PEXELS_API_KEY`. Endpoint/model menggunakan
+`SCRIPT_API_ENDPOINT` dan `SCRIPT_API_MODEL`. CLI membaca environment tersebut;
+workflow bawaan berjalan manual/offline tanpa secret. Jika mengaktifkan provider
+remote di workflow, teruskan secret melalui `env` dan tambahkan argumen provider;
+jangan menulis key langsung ke YAML.
+
+## Video contoh yang diuji
+
+```bash
+python -m ai_shorts_studio.cli --topic 'Kebiasaan kecil' --duration 30 \
+  --script-file templates/sample_script.json --output-dir media
+```
+
+Hasil lokal: `media/short_kebiasaan_kecil.mp4`. Folder `media` di-ignore untuk
+binary, tetapi video tetap tersedia di filesystem. Workflow mengunggah `media/*.mp4`
+sebagai artifact dan diagnostics meskipun render gagal. Unduh artifact untuk
+memutar video; video tidak masuk commit Git.
+
+Validasi mencakup FFprobe, decode penuh FFmpeg, codec, dimensi, durasi, subtitle,
+dan asset yang hilang. Log ada di `work/logs`; manifest dan laporan ada di `work`.
+Jalankan `pytest -q` untuk pengujian unit dan integrasi TTS nyata (integrasi dilewati
+jika dependency sistem tidak tersedia). Workflow GitHub sendiri perlu dijalankan
+melalui tab Actions untuk memverifikasi cache dan artifact di layanan GitHub.

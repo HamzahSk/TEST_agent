@@ -1,0 +1,662 @@
+diff --git a/.github/workflows/generate-short.yml b/.github/workflows/generate-short.yml
+new file mode 100644
+index 0000000..a6415a0
+--- /dev/null
++++ b/.github/workflows/generate-short.yml
+@@ -0,0 +1,76 @@
++name: AI Shorts Studio
++on:
++  workflow_dispatch:
++    inputs:
++      topic:
++        description: Topik bahasa Indonesia
++        required: true
++        default: Kebiasaan kecil
++      duration:
++        description: Durasi 30–60 detik
++        default: '45'
++        required: true
++      visual_theme:
++        type: choice
++        options: [cinematic-neon, warm-film, monochrome, ocean]
++        default: cinematic-neon
++      voice:
++        description: Voice espeak atau model Piper yang dikonfigurasi
++        default: id
++      script:
++        description: Naskah teks atau JSON opsional
++        required: false
++permissions:
++  contents: read
++jobs:
++  render:
++    runs-on: ubuntu-latest
++    timeout-minutes: 30
++    env:
++      TOPIC: ${{ inputs.topic }}
++      DURATION: ${{ inputs.duration }}
++      THEME: ${{ inputs.visual_theme }}
++      VOICE: ${{ inputs.voice }}
++      MANUAL_SCRIPT: ${{ inputs.script }}
++      PIPER_MODEL_PATH: ${{ vars.PIPER_MODEL_PATH }}
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: '3.11'
++          cache: pip
++          cache-dependency-path: pyproject.toml
++      - name: Install system dependencies
++        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core
++      - uses: actions/cache@v4
++        with:
++          path: |
++            work/assets
++            models
++          key: shorts-assets-tts-v1-${{ runner.os }}-${{ github.run_id }}
++          restore-keys: shorts-assets-tts-v1-${{ runner.os }}-
++      - name: Install Python dependencies
++        run: |
++          python -m pip install -e '.[dev,svg]'
++          if [ -n "$PIPER_MODEL_PATH" ]; then python -m pip install piper-tts; fi
++      - name: Test
++        run: pytest -q
++      - name: Generate script, collect assets, synthesize, render and validate
++        run: |
++          python -m ai_shorts_studio.cli --topic "$TOPIC" --duration "$DURATION" --visual-theme "$THEME" --voice "$VOICE" --script "$MANUAL_SCRIPT" --output-dir media
++      - name: Upload playable MP4
++        uses: actions/upload-artifact@v4
++        with:
++          name: ai-shorts-video
++          path: media/*.mp4
++          if-no-files-found: error
++      - name: Upload debugging reports and source metadata
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: ai-shorts-diagnostics
++          path: |
++            work/logs/
++            work/*.json
++            work/assets/manifest.json
++            work/audio/subtitles.srt
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..407fb3d
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,14 @@
++.venv/
++__pycache__/
++*.egg-info/
++.pytest_cache/
++work/
++output/
++media/*
++!media/.gitkeep
++*.mp4
++*.wav
++*.onnx
++prompt.md
++output_artifact/
++codex_diagnostics/
+diff --git a/README.md b/README.md
+index 016707e..991a190 100644
+--- a/README.md
++++ b/README.md
+@@ -85,3 +85,58 @@ Unit tests yang tidak membutuhkan jaringan/FFmpeg dapat dijalankan dengan `pytes
+ pytest
+ python -m ai_shorts_studio.cli --topic "Demo lokal" --duration 30
+ ```
++
++## Timeline JSON dan batas implementasi
++
++Setelah render, edit `work/scenes.json` dan jalankan kembali dengan
++`--scenes-file work/scenes.json --duration 30`. Setiap scene memiliki `id`,
++`kind`, `text`, `subtitle`, `duration`, `layout`, `animation`, `accent`,
++`asset_path`, `transition`, dan `data`. Total durasi harus sama dengan input.
++Layout: `hero`, `split`, `chart`, `quote`, `cta`. Animasi: `zoom`, `slide-left`,
++`bars`, `parallax`, `scale`. Transisi yang diimplementasikan adalah fade melalui
++hitam, bukan overlapping crossfade. Grafik bawaan adalah ilustrasi langkah 01–04,
++bukan data statistik. Naskah bawaan adalah template editorial deterministik;
++untuk informasi spesifik gunakan naskah manual yang telah diperiksa atau provider remote.
++
++`asset_path` dapat menunjuk gambar PNG/JPEG atau footage video lokal. Untuk aset
++pihak ketiga, daftarkan sumber dan lisensinya melalui `AssetManager.register()`.
++Collector remote memerlukan jaringan; video contoh offline menggunakan abstract
++animation. Background video diekstrak maksimal 32 frame pada 2 FPS untuk menekan
++CPU dan disk; bukan playback footage dengan frame rate asli.
++
++TTS lokal dibangkitkan per scene lalu dipercepat bila perlu dan ditambah silence
++hingga slot scene selesai. Subtitle mengikuti slot scene, bukan word alignment
++Whisper. `--narration file.wav` menggunakan audio milik pengguna; pengguna perlu
++menyamakan timing narasinya dengan timeline. Musik dan efek transisi dibuat secara
++sintetis oleh modul audio sehingga tidak memerlukan unduhan musik berlisensi.
++
++Piper memerlukan executable `piper`, file `.onnx`, dan konfigurasi `.onnx.json`
++di sampingnya. Model harus dipilih pengguna sesuai bahasa dan lisensi; sistem
++tidak menganggap semua model Piper mendukung Indonesia. Simpan model di `models/`
++untuk cache workflow dan atur variable `PIPER_MODEL_PATH` ke path relatif tersebut.
++Jika model belum tersedia, workflow menggunakan espeak-ng Indonesia. Suara fallback
++ini robotik. Piper dan provider remote belum termasuk verifikasi end-to-end lokal.
++
++Secret opsional: `SCRIPT_API_KEY`, `PEXELS_API_KEY`. Endpoint/model menggunakan
++`SCRIPT_API_ENDPOINT` dan `SCRIPT_API_MODEL`. CLI membaca environment tersebut;
++workflow bawaan berjalan manual/offline tanpa secret. Jika mengaktifkan provider
++remote di workflow, teruskan secret melalui `env` dan tambahkan argumen provider;
++jangan menulis key langsung ke YAML.
++
++## Video contoh yang diuji
++
++```bash
++python -m ai_shorts_studio.cli --topic 'Kebiasaan kecil' --duration 30 \
++  --script-file templates/sample_script.json --output-dir media
++```
++
++Hasil lokal: `media/short_kebiasaan_kecil.mp4`. Folder `media` di-ignore untuk
++binary, tetapi video tetap tersedia di filesystem. Workflow mengunggah `media/*.mp4`
++sebagai artifact dan diagnostics meskipun render gagal. Unduh artifact untuk
++memutar video; video tidak masuk commit Git.
++
++Validasi mencakup FFprobe, decode penuh FFmpeg, codec, dimensi, durasi, subtitle,
++dan asset yang hilang. Log ada di `work/logs`; manifest dan laporan ada di `work`.
++Jalankan `pytest -q` untuk pengujian unit dan integrasi TTS nyata (integrasi dilewati
++jika dependency sistem tidak tersedia). Workflow GitHub sendiri perlu dijalankan
++melalui tab Actions untuk memverifikasi cache dan artifact di layanan GitHub.
+diff --git a/ai-response-recap.txt b/ai-response-recap.txt
+index a7f48e2..50d7907 100644
+--- a/ai-response-recap.txt
++++ b/ai-response-recap.txt
+@@ -1,16 +1,15 @@
+ Codex recovery result: success
+ Attempts used: 1/5
+ Resume turns: 0
+-Session ID: 01a23e14-1a15-73b1-811e-6357fb78672f
++Session ID: 01a23f23-cdd4-7490-8363-311c9e5cce8f
+ Last status: completed
+ 
+ Final Codex response:
+-AI Shorts Studio sudah dibuat dengan pipeline modular untuk naskah manual, perencanaan scene JSON, koleksi aset berlisensi opsional, TTS, graphics, FFmpeg, dan validasi kualitas. Mode manual tidak membutuhkan API berbayar.
++Video contoh berhasil dibuat: [short_kebiasaan_kecil.mp4](/home/runner/work/TEST_agent/TEST_agent/media/short_kebiasaan_kecil.mp4).
+ 
+-Video contoh 30 detik berhasil dirender dan lolos validasi 1080×1920, H.264/AAC, serta pemeriksaan decode:
++- 1080×1920, 30 detik, H.264/AAC.
++- Validasi dan decode penuh lulus; 9 tes lulus.
++- Pipeline modular, workflow Actions, dan [dokumentasi](/home/runner/work/TEST_agent/TEST_agent/README.md) tersedia.
++- Video tidak masuk commit.
+ 
+-- [Video MP4](</home/runner/work/TEST_agent/TEST_agent/output/short_ai_shorts_studio.mp4>)
+-- [Laporan kualitas](</home/runner/work/TEST_agent/TEST_agent/work-final/quality_report.json>)
+-- [README instalasi dan penggunaan](</home/runner/work/TEST_agent/TEST_agent/README.md>)
+-
+-Render memakai espeak-ng karena model Piper tidak dikonfigurasi. Tes lokal: **4 lulus**. Workflow `workflow_dispatch` sudah ditambahkan, tetapi belum dijalankan di GitHub. MP4 berada di folder yang diabaikan Git sehingga tidak ikut di-commit.
+\ No newline at end of file
++Commit lokal: `2cdb5ee`. Push ditolak karena token GitHub tidak memiliki scope `workflow` untuk menambahkan `.github/workflows/generate-short.yml`. Workflow belum diuji di GitHub; pengujian lokal menggunakan espeak Indonesia tanpa API berbayar.
+\ No newline at end of file
+diff --git a/media/.gitkeep b/media/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/ai_shorts_studio/assets/manager.py b/src/ai_shorts_studio/assets/manager.py
+index 1b6e5f0..53c60fe 100644
+--- a/src/ai_shorts_studio/assets/manager.py
++++ b/src/ai_shorts_studio/assets/manager.py
+@@ -48,6 +48,11 @@ class AssetManager:
+         if not source_url or not license:
+             LOGGER.warning("Melewati asset tanpa sumber/lisensi: %s", url)
+             return None
++        cached = next((r for r in self.records if r.source_url == source_url and r.kind == kind
++                       and Path(r.path).exists()
++                       and hashlib.sha256(Path(r.path).read_bytes()).hexdigest() == r.sha256), None)
++        if cached:
++            return cached
+         response = requests.get(url, stream=True, timeout=45, headers={"User-Agent": "AI-Shorts-Studio/0.1"})
+         response.raise_for_status()
+         content_type = response.headers.get("content-type", "").split(";")[0]
+@@ -188,7 +193,12 @@ class AssetManager:
+         if not enabled:
+             LOGGER.info("Asset remote dilewati (offline mode); memakai abstract backgrounds")
+             return self.records
+-        records = self.collect_wikimedia(query) + self.collect_wikimedia_videos(query)
++        records = []
++        for collector in (self.collect_wikimedia, self.collect_wikimedia_videos):
++            try:
++                records.extend(collector(query))
++            except requests.RequestException as exc:
++                LOGGER.warning("Collector remote tidak tersedia; memakai visual lokal: %s", exc)
+         if pexels_api_key:
+             records += self.collect_pexels(query, pexels_api_key) + self.collect_pexels_videos(query, pexels_api_key)
+         return records
+diff --git a/src/ai_shorts_studio/audio/synth.py b/src/ai_shorts_studio/audio/synth.py
+index 69b6669..a0f9580 100644
+--- a/src/ai_shorts_studio/audio/synth.py
++++ b/src/ai_shorts_studio/audio/synth.py
+@@ -1,4 +1,4 @@
+-"""Dependency-free WAV generation used when Piper/espeak is not installed."""
++"""Dependency-free WAV generation for original background music and transition effects."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/src/ai_shorts_studio/audio/tts.py b/src/ai_shorts_studio/audio/tts.py
+index 450f352..09956d6 100644
+--- a/src/ai_shorts_studio/audio/tts.py
++++ b/src/ai_shorts_studio/audio/tts.py
+@@ -1,4 +1,4 @@
+-"""Indonesian narration selection: Piper, espeak, supplied audio, then offline tone bed."""
++"""Indonesian narration selection: Piper, espeak, supplied audio, or supplied audio."""
+ 
+ from __future__ import annotations
+ 
+@@ -14,18 +14,18 @@ from .subtitles import write_srt
+ 
+ 
+ class VoiceGenerator:
+-    def __init__(self, output_dir: Path, piper_model: Path | None = None, voice: str = "id"):
++    def __init__(self, output_dir: Path, piper_model: Path | None = None, voice: str = "id", ffmpeg_bin: str = "ffmpeg"):
+         self.output_dir = output_dir
+         self.piper_model = piper_model
+         self.voice = voice
++        self.ffmpeg = ffmpeg_bin
+         output_dir.mkdir(parents=True, exist_ok=True)
+ 
+     def _try_piper(self, text: str, destination: Path) -> bool:
+         if not self.piper_model or not self.piper_model.exists() or not shutil.which("piper"):
+             return False
+         try:
+-            with destination.open("wb") as output:
+-                result = subprocess.run(["piper", "--model", str(self.piper_model), "--output_file", str(destination)],
++            result = subprocess.run(["piper", "--model", str(self.piper_model), "--output_file", str(destination)],
+                                         input=text.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+             return result.returncode == 0 and destination.exists() and destination.stat().st_size > 44
+         except (OSError, subprocess.SubprocessError):
+@@ -44,19 +44,46 @@ class VoiceGenerator:
+ 
+     def generate(self, script: Script, scenes: list[Scene], duration: float, supplied_audio: Path | None = None) -> AudioPlan:
+         narration = self.output_dir / "narration.wav"
+-        provider = "fallback-tone"
++        provider = ""
+         if supplied_audio:
+             if not supplied_audio.exists():
+                 raise FileNotFoundError(f"Audio narasi tidak ditemukan: {supplied_audio}")
+             shutil.copy2(supplied_audio, narration)
+             provider = "user-audio"
+-        elif self._try_piper(script.text, narration):
+-            provider = "piper"
+-        elif self._try_espeak(script.text, narration):
+-            provider = "espeak"
+         else:
+-            raise DependencyError("Tidak ada TTS lokal yang tersedia. Pasang Piper + model suara id, "
+-                                  "espeak-ng, atau berikan --narration.")
++            import wave
++            chunks = []
++            providers = set()
++            for scene in scenes:
++                raw = self.output_dir / f"{scene.id}_raw.wav"
++                if self._try_piper(scene.text, raw):
++                    providers.add("piper")
++                elif self._try_espeak(scene.text, raw):
++                    providers.add("espeak")
++                else:
++                    raise DependencyError("Pasang Piper + model Indonesia, espeak-ng, atau berikan --narration")
++                with wave.open(str(raw)) as audio:
++                    seconds = audio.getnframes() / audio.getframerate()
++                # Fit each spoken segment to its own timeline slot, without clipping words.
++                speed = max(1.0, seconds / max(0.1, scene.duration - 0.15))
++                filters = []
++                while speed > 2:
++                    filters.append("atempo=2")
++                    speed /= 2
++                filters.extend([f"atempo={speed:.6f}", "apad", f"atrim=duration={scene.duration}"])
++                chunk = self.output_dir / f"{scene.id}.wav"
++                result = subprocess.run([self.ffmpeg, "-y", "-v", "error", "-i", str(raw),
++                                         "-af", ",".join(filters), "-ar", "22050", "-ac", "1", str(chunk)],
++                                        capture_output=True, text=True, timeout=120)
++                if result.returncode:
++                    raise DependencyError(f"Sinkronisasi narasi gagal: {result.stderr}")
++                with wave.open(str(chunk)) as audio:
++                    chunks.append(audio.readframes(audio.getnframes()))
++            with wave.open(str(narration), "wb") as output:
++                output.setparams((1, 2, 22050, 0, "NONE", "not compressed"))
++                for chunk in chunks:
++                    output.writeframes(chunk)
++            provider = "+".join(sorted(providers))
+         subtitles = self.output_dir / "subtitles.srt"
+         write_srt(scenes, subtitles)
+         # Music is intentionally generated locally so the no-key path remains reproducible.
+diff --git a/src/ai_shorts_studio/cli.py b/src/ai_shorts_studio/cli.py
+index f0399cd..1586617 100644
+--- a/src/ai_shorts_studio/cli.py
++++ b/src/ai_shorts_studio/cli.py
+@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
+     parser.add_argument("--visual-theme", default="cinematic-neon", help="Tema visual")
+     parser.add_argument("--voice", default="id", help="Voice identifier; Piper menggunakan model yang dikonfigurasi")
+     parser.add_argument("--script", help="Naskah manual atau JSON segments")
++    parser.add_argument("--scenes-file", type=Path, help="Timeline scene JSON yang sudah diedit")
+     parser.add_argument("--script-file", type=Path, help="File teks/JSON naskah manual")
+     parser.add_argument("--provider", choices=["manual", "remote"], default="manual")
+     parser.add_argument("--narration", type=Path, help="WAV/MP3 narasi pengguna (opsional)")
+@@ -53,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
+     paths.output = args.output_dir if args.output_dir.is_absolute() else root / args.output_dir
+     paths.output.mkdir(parents=True, exist_ok=True)
+     try:
+-        result = PipelineRunner(config, paths, provider, verbose=args.verbose).run(args.topic, script_text, args.narration)
++        result = PipelineRunner(config, paths, provider, verbose=args.verbose).run(args.topic, script_text, args.narration, args.scenes_file)
+     except (StudioError, OSError, ValueError) as exc:
+         logging.getLogger("ai_shorts_studio").error("Pipeline gagal: %s", exc)
+         print(f"ERROR: {exc}")
+diff --git a/src/ai_shorts_studio/content/scene_planner.py b/src/ai_shorts_studio/content/scene_planner.py
+index a73c489..ad21f29 100644
+--- a/src/ai_shorts_studio/content/scene_planner.py
++++ b/src/ai_shorts_studio/content/scene_planner.py
+@@ -15,9 +15,6 @@ class ScenePlanner:
+ 
+     def plan(self, script: Script, total_duration: float, output_path: Path | None = None) -> list[Scene]:
+         segments = script.segments[:]
+-        if len(segments) > 7:
+-            # Preserve the opening and closing while keeping rendering inexpensive.
+-            segments = segments[:6] + [segments[-1]]
+         weights = [max(1, len(s.text.split())) for s in segments]
+         min_duration = 4.0
+         available = total_duration - min_duration * len(segments)
+@@ -41,7 +38,7 @@ class ScenePlanner:
+             scene = Scene(
+                 id=f"scene_{idx + 1:02d}", kind=kind, text=segment.text, subtitle=segment.text,
+                 duration=round(duration, 4), layout=layout, animation=self.animations[idx % len(self.animations)],
+-                accent=self.accents[idx % len(self.accents)], transition="fade" if idx == 0 else "crossfade",
++                accent=self.accents[idx % len(self.accents)], transition="fade",
+                 data={"index": idx, "emphasis": segment.emphasis, "topic": script.topic},
+             )
+             scenes.append(scene)
+@@ -49,3 +46,28 @@ class ScenePlanner:
+             output_path.parent.mkdir(parents=True, exist_ok=True)
+             output_path.write_text(json.dumps([s.to_dict() for s in scenes], ensure_ascii=False, indent=2), encoding="utf-8")
+         return scenes
++
++
++def load_scenes(path: Path, total_duration: float) -> list[Scene]:
++    """Load an editable timeline; reject inconsistent timing before spending render CPU."""
++    data = json.loads(path.read_text(encoding="utf-8"))
++    if not isinstance(data, list) or not data:
++        raise ValueError("Scene JSON harus berupa array scene yang tidak kosong")
++    scenes = [Scene(**item) for item in data]
++    import math
++    if len({s.id for s in scenes}) != len(scenes):
++        raise ValueError("ID scene harus unik")
++    for scene in scenes:
++        if not scene.id.replace('_', '').isalnum():
++            raise ValueError("ID scene hanya boleh huruf, angka, underscore")
++        if not math.isfinite(scene.duration) or scene.duration <= 0 or not scene.text.strip():
++            raise ValueError(f"Durasi/teks scene tidak valid: {scene.id}")
++        if scene.layout not in ScenePlanner.layouts:
++            raise ValueError(f"Layout tidak dikenal: {scene.layout}")
++        if scene.animation not in ScenePlanner.animations:
++            raise ValueError(f"Animasi tidak dikenal: {scene.animation}")
++        if scene.transition != "fade":
++            raise ValueError("Transition yang didukung saat ini: fade")
++    if abs(sum(s.duration for s in scenes) - total_duration) > 0.01:
++        raise ValueError("Total durasi scene JSON harus sama dengan --duration")
++    return scenes
+diff --git a/src/ai_shorts_studio/core/pipeline.py b/src/ai_shorts_studio/core/pipeline.py
+index dce297e..464045e 100644
+--- a/src/ai_shorts_studio/core/pipeline.py
++++ b/src/ai_shorts_studio/core/pipeline.py
+@@ -4,6 +4,7 @@ from __future__ import annotations
+ 
+ import json
+ import logging
++import re
+ from dataclasses import dataclass
+ from pathlib import Path
+ from typing import Callable, TypeVar
+@@ -12,7 +13,7 @@ from ai_shorts_studio.assets.manager import AssetManager
+ from ai_shorts_studio.audio.mixer import mix_audio
+ from ai_shorts_studio.audio.tts import VoiceGenerator
+ from ai_shorts_studio.content.providers import ScriptProvider
+-from ai_shorts_studio.content.scene_planner import ScenePlanner
++from ai_shorts_studio.content.scene_planner import ScenePlanner, load_scenes
+ from ai_shorts_studio.core.config import StudioConfig
+ from ai_shorts_studio.core.errors import StageError
+ from ai_shorts_studio.core.logging import configure_logging
+@@ -49,12 +50,12 @@ class PipelineRunner:
+         LOGGER.info("Stage %s selesai", name)
+         return value
+ 
+-    def run(self, topic: str, script_text: str | None = None, supplied_narration: Path | None = None) -> PipelineResult:
++    def run(self, topic: str, script_text: str | None = None, supplied_narration: Path | None = None, scenes_file: Path | None = None) -> PipelineResult:
+         self.config.validate()
+         script = self._stage("script_generation", lambda: self.provider.generate(topic, self.config.duration, script_text))
+         (self.paths.work / "script.json").write_text(json.dumps(script.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+         planner = ScenePlanner()
+-        scenes = self._stage("scene_planning", lambda: planner.plan(script, self.config.duration, self.paths.work / "scenes.json"))
++        scenes = self._stage("scene_planning", lambda: load_scenes(scenes_file, self.config.duration) if scenes_file else planner.plan(script, self.config.duration, self.paths.work / "scenes.json"))
+ 
+         def collect():
+             manager = AssetManager(self.paths.assets, self.config.max_asset_bytes)
+@@ -67,11 +68,12 @@ class PipelineRunner:
+                     scene.asset_path = record.path
+             return records
+         self._stage("asset_collection", collect)
++        (self.paths.work / "scenes.json").write_text(json.dumps([s.to_dict() for s in scenes], ensure_ascii=False, indent=2), encoding="utf-8")
+         for scene in scenes:
+             if scene.asset_path and not Path(scene.asset_path).exists():
+                 raise StageError("asset_collection", f"Asset hilang: {scene.asset_path}")
+ 
+-        voice = VoiceGenerator(self.paths.audio, piper_model=self.config.piper_model, voice=self.config.voice)
++        voice = VoiceGenerator(self.paths.audio, piper_model=self.config.piper_model, voice=self.config.voice, ffmpeg_bin=self.config.ffmpeg_bin)
+         audio = self._stage("voice_generation", lambda: voice.generate(script, scenes, self.config.duration, supplied_narration))
+         mixed_audio = self._stage("audio_mixing", lambda: mix_audio(audio, scenes, self.paths.audio, self.config.ffmpeg_bin))
+         audio = AudioPlan(mixed_audio, audio.music_path, audio.subtitles_path, audio.duration, audio.provider)
+@@ -84,7 +86,7 @@ class PipelineRunner:
+                                                                                 "canvas": [self.config.width, self.config.height],
+                                                                                 "scene_count": len(scenes)}, indent=2), encoding="utf-8")
+         self._stage("graphics_composition", lambda: renderer)
+-        output = self.paths.output / f"short_{topic.lower().replace(' ', '_')[:48] or 'video'}.mp4"
++        output = self.paths.output / f"short_{re.sub(r'[^a-z0-9_-]+', '_', topic.lower())[:48] or 'video'}.mp4"
+         ffmpeg = self._stage("ffmpeg_rendering", lambda: FFmpegRunner(self.config.ffmpeg_bin, self.config.fps, self.config.width,
+                                                                          self.config.height, self.config.crf, self.config.bitrate, self.paths.logs))
+         self._stage("ffmpeg_rendering_frames", lambda: ffmpeg.render(scenes, renderer, audio.narration_path, output,
+diff --git a/src/ai_shorts_studio/graphics/scene_renderer.py b/src/ai_shorts_studio/graphics/scene_renderer.py
+index 7ef002b..eb81794 100644
+--- a/src/ai_shorts_studio/graphics/scene_renderer.py
++++ b/src/ai_shorts_studio/graphics/scene_renderer.py
+@@ -101,8 +101,8 @@ class FrameRenderer:
+             asset = asset.convert("RGBA")
+             dark = Image.new("RGBA", asset.size, (0, 0, 0, 125))
+             return Image.alpha_composite(asset, dark)
+-        except (OSError, ValueError):
+-            return base
++        except (OSError, ValueError) as exc:
++            raise ValueError(f"Asset tidak dapat dibaca: {scene.asset_path}: {exc}") from exc
+ 
+     def _wrap(self, draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> str:
+         words = text.split()
+@@ -131,8 +131,8 @@ class FrameRenderer:
+         image = self._background_asset(image, scene, progress)
+         draw = ImageDraw.Draw(image)
+         accent = self._accent(scene)
+-        text = self._wrap(draw, scene.text, self.font_title if scene.layout == "hero" else self.font_body, self.width - 180)
+-        bbox = draw.multiline_textbbox((0, 0), text, font=self.font_title if scene.layout == "hero" else self.font_body, spacing=18)
++        text = self._wrap(draw, scene.text, self.font_title if scene.layout in {"hero", "cta"} else self.font_body, self.width - 180)
++        bbox = draw.multiline_textbbox((0, 0), text, font=self.font_title if scene.layout in {"hero", "cta"} else self.font_body, spacing=18)
+         text_h = bbox[3] - bbox[1]
+         if scene.layout == "hero":
+             offset = int((1 - min(1.0, progress * 1.8)) * 100) if scene.animation == "slide-left" else int(math.sin(progress * math.pi) * -28)
+@@ -148,12 +148,13 @@ class FrameRenderer:
+             draw.line((815, 1090, 910, 1010), fill=(255, 255, 255), width=8)
+         elif scene.layout == "chart":
+             draw.multiline_text((80, 420), text, font=self.font_body, fill=(250, 252, 255), spacing=16)
+-            values = [0.32, 0.52, 0.68, 0.88]
++            # Illustrate steps, never invent statistical measurements.
++            values = [0.25, 0.5, 0.75, 1.0]
+             for bar, value in enumerate(values):
+                 x = 110 + bar * 220
+                 top = self.height - 500 - int(value * 470 * min(1, progress * 2.0))
+                 draw.rounded_rectangle((x, top, x + 125, self.height - 450), radius=18, fill=accent)
+-                draw.text((x + 35, self.height - 410), f"{(bar + 1) * 25}%", font=self.font_small, fill=(225, 235, 250))
++                draw.text((x + 35, self.height - 410), f"{bar + 1:02d}", font=self.font_small, fill=(225, 235, 250))
+         elif scene.layout == "quote":
+             draw.text((90, 470), "\"", font=self.font_huge, fill=accent)
+             draw.multiline_text((110, 700), text, font=self.font_body, fill=(250, 252, 255), spacing=24)
+@@ -163,6 +164,14 @@ class FrameRenderer:
+             draw.multiline_text(xy, text, font=self.font_title, fill=(250, 252, 255), spacing=18)
+             draw.rounded_rectangle((90, 1280, 680, 1410), radius=28, fill=accent)
+             draw.text((140, 1316), "SIMPAN & BAGIKAN", font=_font(36, True), fill=(8, 12, 29))
++        # Camera transforms apply to the composition before readable subtitles/chrome.
++        if scene.animation in {"zoom", "scale"}:
++            factor = 1 + 0.035 * progress
++            enlarged = image.resize((int(self.width * factor), int(self.height * factor)), Image.Resampling.BILINEAR)
++            left = (enlarged.width - self.width) // 2
++            top = (enlarged.height - self.height) // 2
++            image = enlarged.crop((left, top, left + self.width, top + self.height))
++            draw = ImageDraw.Draw(image)
+         self._draw_chrome(draw, scene, progress, index, total)
+         # Scene-local subtitle treatment remains readable even when a user disables SRT burn-in.
+         subtitle = self._wrap(draw, scene.subtitle or scene.text, self.font_small, self.width - 240)
+diff --git a/src/ai_shorts_studio/quality/validator.py b/src/ai_shorts_studio/quality/validator.py
+index 2eaa3c3..2bebb4e 100644
+--- a/src/ai_shorts_studio/quality/validator.py
++++ b/src/ai_shorts_studio/quality/validator.py
+@@ -44,10 +44,20 @@ def validate_subtitle_overflow(scenes: list[Scene], width: int = 1080, max_ratio
+         font = _font()
+         errors: list[str] = []
+         for scene in scenes:
+-            wrapped = textwrap.wrap(scene.subtitle or scene.text, width=34, break_long_words=False, break_on_hyphens=False)
++            from ai_shorts_studio.graphics.scene_renderer import FrameRenderer
++            renderer = FrameRenderer(width=width)
++            wrapped = renderer._wrap(draw, scene.subtitle or scene.text, font, width - 240).splitlines()
++            if len(wrapped) > 6:
++                errors.append(f"Subtitle terlalu tinggi pada {scene.id}: {len(wrapped)} baris")
+             for line in wrapped:
+-                if draw.textbbox((0, 0), line, font=font)[2] > width * max_ratio:
++                if draw.textbbox((0, 0), line, font=font)[2] > width - 240:
+                     errors.append(f"Subtitle terlalu panjang pada {scene.id}: {line[:80]}")
++            title_font = renderer.font_title if scene.layout in {"hero", "cta"} else renderer.font_body
++            title = renderer._wrap(draw, scene.text, title_font, width - 180)
++            bounds = draw.multiline_textbbox((0, 0), title, font=title_font, spacing=18)
++            max_height = {"hero": 1100, "cta": 600, "split": 700, "chart": 650, "quote": 600}[scene.layout]
++            if bounds[2] > width - 180 or bounds[3] - bounds[1] > max_height:
++                errors.append(f"Typography overflow pada {scene.id}; pecah teks menjadi scene lebih pendek")
+         return errors
+     except ImportError:
+         return []
+diff --git a/src/ai_shorts_studio/rendering/ffmpeg.py b/src/ai_shorts_studio/rendering/ffmpeg.py
+index c22b883..67576c3 100644
+--- a/src/ai_shorts_studio/rendering/ffmpeg.py
++++ b/src/ai_shorts_studio/rendering/ffmpeg.py
+@@ -42,9 +42,9 @@ class FFmpegRunner:
+     def render_scene(self, scene: Scene, renderer: FrameRenderer, destination: Path, scene_index: int, total_scenes: int) -> Path:
+         destination.parent.mkdir(parents=True, exist_ok=True)
+         fade_out = max(0, scene.duration - 0.25)
+-        command = [self.ffmpeg, "-y", "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", str(self.fps),
++        command = [self.ffmpeg, "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", str(self.fps),
+                    "-i", "-", "-an", "-vf", f"scale={self.width}:{self.height}:force_original_aspect_ratio=decrease,pad={self.width}:{self.height}:(ow-iw)/2:(oh-ih)/2,fade=t=in:st=0:d=0.2,fade=t=out:st={fade_out:.3f}:d=0.2",
+-                   "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", str(self.crf),
++                   "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-tune", "stillimage", "-crf", str(self.crf),
+                    "-b:v", self.bitrate, "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(destination)]
+         LOGGER.info("Rendering %s (%.1fs)", scene.id, scene.duration)
+         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+@@ -84,8 +84,7 @@ class FFmpegRunner:
+         concat.write_text("\n".join(f"file '{path.resolve().as_posix().replace(chr(39), chr(39)+chr(92)+chr(39)+chr(39))}'" for path in videos) + "\n", encoding="utf-8")
+         destination.parent.mkdir(parents=True, exist_ok=True)
+         command = [self.ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat), "-i", str(audio_path),
+-                   "-map", "0:v:0", "-map", "1:a:0", "-t", f"{duration:.3f}", "-vf", "format=yuv420p",
+-                   "-c:v", "libx264", "-preset", "veryfast", "-crf", str(self.crf), "-b:v", self.bitrate,
++                   "-map", "0:v:0", "-map", "1:a:0", "-t", f"{duration:.3f}", "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2", "-af", "apad",
+                    "-movflags", "+faststart", str(destination)]
+         self._run(command, "final")
+diff --git a/tests/test_content.py b/tests/test_content.py
+index 5ee9948..7b645c8 100644
+--- a/tests/test_content.py
++++ b/tests/test_content.py
+@@ -18,3 +18,20 @@ def test_default_script_is_complete():
+     script = ManualScriptProvider().generate("Tidur", 45)
+     assert len(script.segments) >= 5
+     assert "Tidur" in script.text
++
++
++def test_planner_preserves_all_narration():
++    script = ManualScriptProvider().generate('Tes', 45, '\n'.join(f'Kalimat nomor {i}.' for i in range(10)))
++    scenes = ScenePlanner().plan(script, 45)
++    assert [s.text for s in scenes] == [s.text for s in script.segments]
++
++
++def test_editable_scene_timeline_rejects_mismatch(tmp_path):
++    import pytest
++    from ai_shorts_studio.content.scene_planner import load_scenes
++    path = tmp_path / 'scenes.json'
++    script = ManualScriptProvider().generate('Tes', 30, 'Pembuka. Penutup.')
++    ScenePlanner().plan(script, 30, path)
++    assert len(load_scenes(path, 30)) == 2
++    with pytest.raises(ValueError, match='Total durasi'):
++        load_scenes(path, 45)
+diff --git a/tests/test_graphics.py b/tests/test_graphics.py
+new file mode 100644
+index 0000000..4d70fcb
+--- /dev/null
++++ b/tests/test_graphics.py
+@@ -0,0 +1,24 @@
++import shutil
++import subprocess
++
++import pytest
++from PIL import Image
++
++from ai_shorts_studio.core.models import Scene
++from ai_shorts_studio.graphics.scene_renderer import FrameRenderer
++
++
++@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='Requires FFmpeg')
++def test_image_and_video_backgrounds(tmp_path):
++    image_path = tmp_path / 'background.png'
++    Image.new('RGB', (1080, 1920), (20, 80, 120)).save(image_path)
++    renderer = FrameRenderer()
++    scene = Scene('scene_test', 'image', 'Visual Indonesia', 1, 'hero', 'zoom', '#75F2D1', asset_path=str(image_path))
++    assert renderer.render_frame(scene, 0.5, 1, 1).size == (1080, 1920)
++    video = tmp_path / 'background.mp4'
++    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-loop', '1', '-i', str(image_path), '-t', '1',
++                    '-r', '2', '-threads', '2', '-pix_fmt', 'yuv420p', str(video)], check=True)
++    scene.kind, scene.asset_path = 'video', str(video)
++    renderer.prepare_video_assets([scene], tmp_path)
++    assert renderer.asset_frames[str(video)]
++    assert renderer.render_frame(scene, 0.5, 1, 1).size == (1080, 1920)
+diff --git a/tests/test_integration.py b/tests/test_integration.py
+new file mode 100644
+index 0000000..05ee57c
+--- /dev/null
++++ b/tests/test_integration.py
+@@ -0,0 +1,35 @@
++"""Real offline boundaries; skip only when system executables are unavailable."""
++import shutil
++import wave
++
++import pytest
++
++from ai_shorts_studio.audio.tts import VoiceGenerator
++from ai_shorts_studio.content.providers import ManualScriptProvider
++from ai_shorts_studio.content.scene_planner import ScenePlanner
++from ai_shorts_studio.assets.manager import AssetManager
++
++
++@pytest.mark.skipif(not shutil.which('ffmpeg') or not (shutil.which('espeak-ng') or shutil.which('espeak')), reason='Requires local TTS and FFmpeg')
++def test_narration_fits_each_scene_without_cutting_words(tmp_path):
++    script = ManualScriptProvider().generate('Tes', 30, 'Ini pengujian narasi bahasa Indonesia. Kalimat kedua harus berada pada scene kedua.')
++    scenes = ScenePlanner().plan(script, 30)
++    plan = VoiceGenerator(tmp_path).generate(script, scenes, 30)
++    with wave.open(str(plan.narration_path)) as audio:
++        assert abs(audio.getnframes() / audio.getframerate() - 30) < 0.01
++    for scene in scenes:
++        with wave.open(str(tmp_path / f'{scene.id}.wav')) as audio:
++            assert abs(audio.getnframes() / audio.getframerate() - scene.duration) < 0.01
++    assert plan.provider == 'espeak'
++
++
++def test_asset_metadata_required_and_duplicates_reused(tmp_path):
++    from PIL import Image
++    image = tmp_path / 'original.png'
++    Image.new('RGB', (10, 10), 'navy').save(image)
++    manager = AssetManager(tmp_path / 'cache')
++    with pytest.raises(ValueError, match='source_url'):
++        manager.register(image, kind='image', source_url='', license='')
++    first = manager.register(image, kind='image', source_url='local:original', license='CC0')
++    assert manager.register(image, kind='image', source_url='local:copy', license='CC0') == first
++    assert len(manager.records) == 1

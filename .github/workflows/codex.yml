@@ -176,7 +176,10 @@ jobs:
             fi
           done < <(git diff --name-only -z "$CODEX_BASE_SHA" -- .)
 
-          git diff --binary "$CODEX_BASE_SHA" -- . > output_artifact/codex-changes.patch || true
+          # `--full-index` bikin patch bisa di-apply ulang pakai `git apply --3way`
+          # kalau baris konteks di mesinmu sudah berubah.
+          git diff --binary --full-index "$CODEX_BASE_SHA" -- . > output_artifact/codex-changes.patch || true
+          printf '%s\n' "$CODEX_BASE_SHA" > output_artifact/base-sha.txt
 
           if [[ -d "$CODEX_RECOVERY_DIR" ]]; then
             cp -a "$CODEX_RECOVERY_DIR/." codex_diagnostics/

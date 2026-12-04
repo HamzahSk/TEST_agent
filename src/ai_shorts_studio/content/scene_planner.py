@@ -15,9 +15,6 @@ class ScenePlanner:
 
     def plan(self, script: Script, total_duration: float, output_path: Path | None = None) -> list[Scene]:
         segments = script.segments[:]
-        if len(segments) > 7:
-            # Preserve the opening and closing while keeping rendering inexpensive.
-            segments = segments[:6] + [segments[-1]]
         weights = [max(1, len(s.text.split())) for s in segments]
         min_duration = 4.0
         available = total_duration - min_duration * len(segments)
@@ -41,7 +38,7 @@ class ScenePlanner:
             scene = Scene(
                 id=f"scene_{idx + 1:02d}", kind=kind, text=segment.text, subtitle=segment.text,
                 duration=round(duration, 4), layout=layout, animation=self.animations[idx % len(self.animations)],
-                accent=self.accents[idx % len(self.accents)], transition="fade" if idx == 0 else "crossfade",
+                accent=self.accents[idx % len(self.accents)], transition="fade",
                 data={"index": idx, "emphasis": segment.emphasis, "topic": script.topic},
             )
             scenes.append(scene)
@@ -49,3 +46,28 @@ class ScenePlanner:
             output_path.parent.mkdir(parents=True, exist_ok=True)
             output_path.write_text(json.dumps([s.to_dict() for s in scenes], ensure_ascii=False, indent=2), encoding="utf-8")
         return scenes
+
+
+def load_scenes(path: Path, total_duration: float) -> list[Scene]:
+    """Load an editable timeline; reject inconsistent timing before spending render CPU."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, list) or not data:
+        raise ValueError("Scene JSON harus berupa array scene yang tidak kosong")
+    scenes = [Scene(**item) for item in data]
+    import math
+    if len({s.id for s in scenes}) != len(scenes):
+        raise ValueError("ID scene harus unik")
+    for scene in scenes:
+        if not scene.id.replace('_', '').isalnum():
+            raise ValueError("ID scene hanya boleh huruf, angka, underscore")
+        if not math.isfinite(scene.duration) or scene.duration <= 0 or not scene.text.strip():
+            raise ValueError(f"Durasi/teks scene tidak valid: {scene.id}")
+        if scene.layout not in ScenePlanner.layouts:
+            raise ValueError(f"Layout tidak dikenal: {scene.layout}")
+        if scene.animation not in ScenePlanner.animations:
+            raise ValueError(f"Animasi tidak dikenal: {scene.animation}")
+        if scene.transition != "fade":
+            raise ValueError("Transition yang didukung saat ini: fade")
+    if abs(sum(s.duration for s in scenes) - total_duration) > 0.01:
+        raise ValueError("Total durasi scene JSON harus sama dengan --duration")
+    return scenes

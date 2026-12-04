@@ -44,10 +44,20 @@ def validate_subtitle_overflow(scenes: list[Scene], width: int = 1080, max_ratio
         font = _font()
         errors: list[str] = []
         for scene in scenes:
-            wrapped = textwrap.wrap(scene.subtitle or scene.text, width=34, break_long_words=False, break_on_hyphens=False)
+            from ai_shorts_studio.graphics.scene_renderer import FrameRenderer
+            renderer = FrameRenderer(width=width)
+            wrapped = renderer._wrap(draw, scene.subtitle or scene.text, font, width - 240).splitlines()
+            if len(wrapped) > 6:
+                errors.append(f"Subtitle terlalu tinggi pada {scene.id}: {len(wrapped)} baris")
             for line in wrapped:
-                if draw.textbbox((0, 0), line, font=font)[2] > width * max_ratio:
+                if draw.textbbox((0, 0), line, font=font)[2] > width - 240:
                     errors.append(f"Subtitle terlalu panjang pada {scene.id}: {line[:80]}")
+            title_font = renderer.font_title if scene.layout in {"hero", "cta"} else renderer.font_body
+            title = renderer._wrap(draw, scene.text, title_font, width - 180)
+            bounds = draw.multiline_textbbox((0, 0), title, font=title_font, spacing=18)
+            max_height = {"hero": 1100, "cta": 600, "split": 700, "chart": 650, "quote": 600}[scene.layout]
+            if bounds[2] > width - 180 or bounds[3] - bounds[1] > max_height:
+                errors.append(f"Typography overflow pada {scene.id}; pecah teks menjadi scene lebih pendek")
         return errors
     except ImportError:
         return []

@@ -1,0 +1,76 @@
+name: AI Shorts Studio
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Topik bahasa Indonesia
+        required: true
+        default: Kebiasaan kecil
+      duration:
+        description: Durasi 30–60 detik
+        default: '45'
+        required: true
+      visual_theme:
+        type: choice
+        options: [cinematic-neon, warm-film, monochrome, ocean]
+        default: cinematic-neon
+      voice:
+        description: Voice espeak atau model Piper yang dikonfigurasi
+        default: id
+      script:
+        description: Naskah teks atau JSON opsional
+        required: false
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOPIC: ${{ inputs.topic }}
+      DURATION: ${{ inputs.duration }}
+      THEME: ${{ inputs.visual_theme }}
+      VOICE: ${{ inputs.voice }}
+      MANUAL_SCRIPT: ${{ inputs.script }}
+      PIPER_MODEL_PATH: ${{ vars.PIPER_MODEL_PATH }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install system dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core
+      - uses: actions/cache@v4
+        with:
+          path: |
+            work/assets
+            models
+          key: shorts-assets-tts-v1-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: shorts-assets-tts-v1-${{ runner.os }}-
+      - name: Install Python dependencies
+        run: |
+          python -m pip install -e '.[dev,svg]'
+          if [ -n "$PIPER_MODEL_PATH" ]; then python -m pip install piper-tts; fi
+      - name: Test
+        run: pytest -q
+      - name: Generate script, collect assets, synthesize, render and validate
+        run: |
+          python -m ai_shorts_studio.cli --topic "$TOPIC" --duration "$DURATION" --visual-theme "$THEME" --voice "$VOICE" --script "$MANUAL_SCRIPT" --output-dir media
+      - name: Upload playable MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-shorts-video
+          path: media/*.mp4
+          if-no-files-found: error
+      - name: Upload debugging reports and source metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-shorts-diagnostics
+          path: |
+            work/logs/
+            work/*.json
+            work/assets/manifest.json
+            work/audio/subtitles.srt

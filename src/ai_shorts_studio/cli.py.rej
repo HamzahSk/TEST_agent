@@ -1,0 +1,18 @@
+diff a/src/ai_shorts_studio/cli.py b/src/ai_shorts_studio/cli.py	(rejected hunks)
+@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
+     parser.add_argument("--visual-theme", default="cinematic-neon", help="Tema visual")
+     parser.add_argument("--voice", default="id", help="Voice identifier; Piper menggunakan model yang dikonfigurasi")
+     parser.add_argument("--script", help="Naskah manual atau JSON segments")
++    parser.add_argument("--scenes-file", type=Path, help="Timeline scene JSON yang sudah diedit")
+     parser.add_argument("--script-file", type=Path, help="File teks/JSON naskah manual")
+     parser.add_argument("--provider", choices=["manual", "remote"], default="manual")
+     parser.add_argument("--narration", type=Path, help="WAV/MP3 narasi pengguna (opsional)")
+@@ -53,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
+     paths.output = args.output_dir if args.output_dir.is_absolute() else root / args.output_dir
+     paths.output.mkdir(parents=True, exist_ok=True)
+     try:
+-        result = PipelineRunner(config, paths, provider, verbose=args.verbose).run(args.topic, script_text, args.narration)
++        result = PipelineRunner(config, paths, provider, verbose=args.verbose).run(args.topic, script_text, args.narration, args.scenes_file)
+     except (StudioError, OSError, ValueError) as exc:
+         logging.getLogger("ai_shorts_studio").error("Pipeline gagal: %s", exc)
+         print(f"ERROR: {exc}")

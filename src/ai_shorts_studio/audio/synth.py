@@ -1,4 +1,4 @@
-"""Dependency-free WAV generation used when Piper/espeak is not installed."""
+"""Dependency-free WAV generation for original background music and transition effects."""
 
 from __future__ import annotations
 

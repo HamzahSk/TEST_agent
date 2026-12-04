@@ -48,6 +48,11 @@ class AssetManager:
         if not source_url or not license:
             LOGGER.warning("Melewati asset tanpa sumber/lisensi: %s", url)
             return None
+        cached = next((r for r in self.records if r.source_url == source_url and r.kind == kind
+                       and Path(r.path).exists()
+                       and hashlib.sha256(Path(r.path).read_bytes()).hexdigest() == r.sha256), None)
+        if cached:
+            return cached
         response = requests.get(url, stream=True, timeout=45, headers={"User-Agent": "AI-Shorts-Studio/0.1"})
         response.raise_for_status()
         content_type = response.headers.get("content-type", "").split(";")[0]
@@ -188,7 +193,12 @@ class AssetManager:
         if not enabled:
             LOGGER.info("Asset remote dilewati (offline mode); memakai abstract backgrounds")
             return self.records
-        records = self.collect_wikimedia(query) + self.collect_wikimedia_videos(query)
+        records = []
+        for collector in (self.collect_wikimedia, self.collect_wikimedia_videos):
+            try:
+                records.extend(collector(query))
+            except requests.RequestException as exc:
+                LOGGER.warning("Collector remote tidak tersedia; memakai visual lokal: %s", exc)
         if pexels_api_key:
             records += self.collect_pexels(query, pexels_api_key) + self.collect_pexels_videos(query, pexels_api_key)
         return records

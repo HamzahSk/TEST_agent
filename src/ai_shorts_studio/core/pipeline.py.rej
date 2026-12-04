@@ -1,0 +1,56 @@
+diff a/src/ai_shorts_studio/core/pipeline.py b/src/ai_shorts_studio/core/pipeline.py	(rejected hunks)
+@@ -4,6 +4,7 @@ from __future__ import annotations
+ 
+ import json
+ import logging
++import re
+ from dataclasses import dataclass
+ from pathlib import Path
+ from typing import Callable, TypeVar
+@@ -12,7 +13,7 @@ from ai_shorts_studio.assets.manager import AssetManager
+ from ai_shorts_studio.audio.mixer import mix_audio
+ from ai_shorts_studio.audio.tts import VoiceGenerator
+ from ai_shorts_studio.content.providers import ScriptProvider
+-from ai_shorts_studio.content.scene_planner import ScenePlanner
++from ai_shorts_studio.content.scene_planner import ScenePlanner, load_scenes
+ from ai_shorts_studio.core.config import StudioConfig
+ from ai_shorts_studio.core.errors import StageError
+ from ai_shorts_studio.core.logging import configure_logging
+@@ -49,12 +50,12 @@ class PipelineRunner:
+         LOGGER.info("Stage %s selesai", name)
+         return value
+ 
+-    def run(self, topic: str, script_text: str | None = None, supplied_narration: Path | None = None) -> PipelineResult:
++    def run(self, topic: str, script_text: str | None = None, supplied_narration: Path | None = None, scenes_file: Path | None = None) -> PipelineResult:
+         self.config.validate()
+         script = self._stage("script_generation", lambda: self.provider.generate(topic, self.config.duration, script_text))
+         (self.paths.work / "script.json").write_text(json.dumps(script.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+         planner = ScenePlanner()
+-        scenes = self._stage("scene_planning", lambda: planner.plan(script, self.config.duration, self.paths.work / "scenes.json"))
++        scenes = self._stage("scene_planning", lambda: load_scenes(scenes_file, self.config.duration) if scenes_file else planner.plan(script, self.config.duration, self.paths.work / "scenes.json"))
+ 
+         def collect():
+             manager = AssetManager(self.paths.assets, self.config.max_asset_bytes)
+@@ -67,11 +68,12 @@ class PipelineRunner:
+                     scene.asset_path = record.path
+             return records
+         self._stage("asset_collection", collect)
++        (self.paths.work / "scenes.json").write_text(json.dumps([s.to_dict() for s in scenes], ensure_ascii=False, indent=2), encoding="utf-8")
+         for scene in scenes:
+             if scene.asset_path and not Path(scene.asset_path).exists():
+                 raise StageError("asset_collection", f"Asset hilang: {scene.asset_path}")
+ 
+-        voice = VoiceGenerator(self.paths.audio, piper_model=self.config.piper_model, voice=self.config.voice)
++        voice = VoiceGenerator(self.paths.audio, piper_model=self.config.piper_model, voice=self.config.voice, ffmpeg_bin=self.config.ffmpeg_bin)
+         audio = self._stage("voice_generation", lambda: voice.generate(script, scenes, self.config.duration, supplied_narration))
+         mixed_audio = self._stage("audio_mixing", lambda: mix_audio(audio, scenes, self.paths.audio, self.config.ffmpeg_bin))
+         audio = AudioPlan(mixed_audio, audio.music_path, audio.subtitles_path, audio.duration, audio.provider)
+@@ -84,7 +86,7 @@ class PipelineRunner:
+                                                                                 "canvas": [self.config.width, self.config.height],
+                                                                                 "scene_count": len(scenes)}, indent=2), encoding="utf-8")
+         self._stage("graphics_composition", lambda: renderer)
+-        output = self.paths.output / f"short_{topic.lower().replace(' ', '_')[:48] or 'video'}.mp4"
++        output = self.paths.output / f"short_{re.sub(r'[^a-z0-9_-]+', '_', topic.lower())[:48] or 'video'}.mp4"
+         ffmpeg = self._stage("ffmpeg_rendering", lambda: FFmpegRunner(self.config.ffmpeg_bin, self.config.fps, self.config.width,
+                                                                          self.config.height, self.config.crf, self.config.bitrate, self.paths.logs))
+         self._stage("ffmpeg_rendering_frames", lambda: ffmpeg.render(scenes, renderer, audio.narration_path, output,

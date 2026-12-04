@@ -1,0 +1,54 @@
+diff a/src/ai_shorts_studio/graphics/scene_renderer.py b/src/ai_shorts_studio/graphics/scene_renderer.py	(rejected hunks)
+@@ -101,8 +101,8 @@ class FrameRenderer:
+             asset = asset.convert("RGBA")
+             dark = Image.new("RGBA", asset.size, (0, 0, 0, 125))
+             return Image.alpha_composite(asset, dark)
+-        except (OSError, ValueError):
+-            return base
++        except (OSError, ValueError) as exc:
++            raise ValueError(f"Asset tidak dapat dibaca: {scene.asset_path}: {exc}") from exc
+ 
+     def _wrap(self, draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> str:
+         words = text.split()
+@@ -131,8 +131,8 @@ class FrameRenderer:
+         image = self._background_asset(image, scene, progress)
+         draw = ImageDraw.Draw(image)
+         accent = self._accent(scene)
+-        text = self._wrap(draw, scene.text, self.font_title if scene.layout == "hero" else self.font_body, self.width - 180)
+-        bbox = draw.multiline_textbbox((0, 0), text, font=self.font_title if scene.layout == "hero" else self.font_body, spacing=18)
++        text = self._wrap(draw, scene.text, self.font_title if scene.layout in {"hero", "cta"} else self.font_body, self.width - 180)
++        bbox = draw.multiline_textbbox((0, 0), text, font=self.font_title if scene.layout in {"hero", "cta"} else self.font_body, spacing=18)
+         text_h = bbox[3] - bbox[1]
+         if scene.layout == "hero":
+             offset = int((1 - min(1.0, progress * 1.8)) * 100) if scene.animation == "slide-left" else int(math.sin(progress * math.pi) * -28)
+@@ -148,12 +148,13 @@ class FrameRenderer:
+             draw.line((815, 1090, 910, 1010), fill=(255, 255, 255), width=8)
+         elif scene.layout == "chart":
+             draw.multiline_text((80, 420), text, font=self.font_body, fill=(250, 252, 255), spacing=16)
+-            values = [0.32, 0.52, 0.68, 0.88]
++            # Illustrate steps, never invent statistical measurements.
++            values = [0.25, 0.5, 0.75, 1.0]
+             for bar, value in enumerate(values):
+                 x = 110 + bar * 220
+                 top = self.height - 500 - int(value * 470 * min(1, progress * 2.0))
+                 draw.rounded_rectangle((x, top, x + 125, self.height - 450), radius=18, fill=accent)
+-                draw.text((x + 35, self.height - 410), f"{(bar + 1) * 25}%", font=self.font_small, fill=(225, 235, 250))
++                draw.text((x + 35, self.height - 410), f"{bar + 1:02d}", font=self.font_small, fill=(225, 235, 250))
+         elif scene.layout == "quote":
+             draw.text((90, 470), "\"", font=self.font_huge, fill=accent)
+             draw.multiline_text((110, 700), text, font=self.font_body, fill=(250, 252, 255), spacing=24)
+@@ -163,6 +164,14 @@ class FrameRenderer:
+             draw.multiline_text(xy, text, font=self.font_title, fill=(250, 252, 255), spacing=18)
+             draw.rounded_rectangle((90, 1280, 680, 1410), radius=28, fill=accent)
+             draw.text((140, 1316), "SIMPAN & BAGIKAN", font=_font(36, True), fill=(8, 12, 29))
++        # Camera transforms apply to the composition before readable subtitles/chrome.
++        if scene.animation in {"zoom", "scale"}:
++            factor = 1 + 0.035 * progress
++            enlarged = image.resize((int(self.width * factor), int(self.height * factor)), Image.Resampling.BILINEAR)
++            left = (enlarged.width - self.width) // 2
++            top = (enlarged.height - self.height) // 2
++            image = enlarged.crop((left, top, left + self.width, top + self.height))
++            draw = ImageDraw.Draw(image)
+         self._draw_chrome(draw, scene, progress, index, total)
+         # Scene-local subtitle treatment remains readable even when a user disables SRT burn-in.
+         subtitle = self._wrap(draw, scene.subtitle or scene.text, self.font_small, self.width - 240)
