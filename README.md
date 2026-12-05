@@ -22,7 +22,7 @@ Pillow dan Requests adalah dependency wajib. CairoSVG bersifat opsional untuk as
 python -m pip install -e '.[svg]'
 ```
 
-Piper (opsional) dapat dipasang terpisah dan diarahkan ke model suara Indonesia dengan `--piper-model` atau `PIPER_MODEL_PATH`. Jika Piper tidak tersedia, pipeline mencoba `espeak-ng` dengan voice `id`. Jika keduanya tidak tersedia, pipeline berhenti dengan pesan yang menjelaskan dependency yang kurang; audio narasi milik pengguna dapat diberikan lewat `--narration`. Di GitHub Actions, buat repository variable `PIPER_MODEL_PATH` untuk mengaktifkan pemasangan Piper; arahkan ke model yang sudah tersedia di runner/cache.
+Piper (opsional) dapat dipasang terpisah dan diarahkan ke model suara Indonesia dengan `--piper-model` atau `PIPER_MODEL_PATH`. Tanpa model Piper eksplisit, pipeline mencoba `espeak-ng` dengan voice `id`. Jika keduanya tidak tersedia, pipeline berhenti dengan pesan yang menjelaskan dependency yang kurang; audio narasi milik pengguna dapat diberikan lewat `--narration`. Di GitHub Actions, buat repository variable `PIPER_MODEL_PATH` untuk mengaktifkan pemasangan Piper; arahkan ke model yang sudah tersedia di runner/cache.
 
 ## Penggunaan
 
@@ -55,7 +55,7 @@ Pipeline default tidak mengunduh apa pun dan menggunakan abstract backgrounds. `
 
 ## GitHub Actions
 
-Workflow `.github/workflows/generate-short.yml` memakai `workflow_dispatch` dengan input `topic`, `duration`, `visual_theme`, `voice`, dan `script`. Workflow memasang FFmpeg, memulihkan cache pip/Piper/aset, menjalankan semua stage, lalu mengunggah `output/*.mp4` sebagai artifact. Tidak ada hasil video yang ditulis ke repository.
+Workflow `.github/workflows/generate-short.yml` memakai `workflow_dispatch` dengan input `topic`, `duration`, `visual_theme`, `voice`, dan `script`. Workflow memasang FFmpeg, memulihkan cache pip/Piper/aset, menjalankan semua stage, lalu mengunggah `media/*.mp4` sebagai artifact. Tidak ada hasil video yang ditulis ke repository.
 
 ## Arsitektur kode
 
@@ -75,7 +75,7 @@ Workflow `.github/workflows/generate-short.yml` memakai `workflow_dispatch` deng
 - **Output terlalu singkat:** gunakan `--duration` 30–60; pipeline memotong/mengisi timeline ke durasi target.
 - **Asset tidak muncul:** jalankan tanpa remote asset untuk mode offline, atau pastikan API Wikimedia dapat diakses. Asset tanpa lisensi tidak pernah dipakai.
 - **Validasi gagal:** buka `work/quality_report.json` dan `work/logs/*.stderr.log`; pesan stage juga ditampilkan di terminal.
-- **Runner lambat:** default 12 FPS dan preset `veryfast` menjaga penggunaan CPU/RAM. Naikkan FPS hanya jika diperlukan.
+- **Runner lambat:** default 24 FPS dan preset `veryfast` menjaga penggunaan CPU/RAM. Naikkan FPS hanya jika diperlukan.
 
 ## Pengujian
 
@@ -93,28 +93,43 @@ Setelah render, edit `work/scenes.json` dan jalankan kembali dengan
 `kind`, `text`, `subtitle`, `duration`, `layout`, `animation`, `accent`,
 `asset_path`, `transition`, dan `data`. Total durasi harus sama dengan input.
 Layout: `hero`, `split`, `chart`, `quote`, `cta`. Animasi: `zoom`, `slide-left`,
-`bars`, `parallax`, `scale`. Transisi yang diimplementasikan adalah fade melalui
-hitam, bukan overlapping crossfade. Grafik bawaan adalah ilustrasi langkah 01–04,
-bukan data statistik. Naskah bawaan adalah template editorial deterministik;
-untuk informasi spesifik gunakan naskah manual yang telah diperiksa atau provider remote.
+`bars`, `parallax`, `scale`. Transisi `fade`/`crossfade` membaurkan frame terakhir
+scene sebelumnya selama 0,35 detik pertama scene berikutnya; `wipe` menyapu dari
+kiri, `cut` langsung berganti. Timeline tidak dipendekkan. Ini blend visual,
+bukan overlapping dua klip bergerak. Render memakai 24 FPS default (`--fps 8–30`)
+dan dua thread encoder; 30 FPS tersedia bila anggaran runner mencukupi.
 
-`asset_path` dapat menunjuk gambar PNG/JPEG atau footage video lokal. Untuk aset
-pihak ketiga, daftarkan sumber dan lisensinya melalui `AssetManager.register()`.
-Collector remote memerlukan jaringan; video contoh offline menggunakan abstract
-animation. Background video diekstrak maksimal 32 frame pada 2 FPS untuk menekan
-CPU dan disk; bukan playback footage dengan frame rate asli.
+Grafik memakai `data.items`: array maksimal empat objek `{"label":"...", "value":10}`,
+`data.unit` dan `data.source` wajib untuk sumber data. Nilai harus nonnegatif dan
+label maksimal 30 karakter. Tanpa data, renderer memakai garis penekanan tanpa
+angka statistik buatan. Verifikasi fakta/sumber tetap tanggung jawab penulis.
 
-TTS lokal dibangkitkan per scene lalu dipercepat bila perlu dan ditambah silence
-hingga slot scene selesai. Subtitle mengikuti slot scene, bukan word alignment
-Whisper. `--narration file.wav` menggunakan audio milik pengguna; pengguna perlu
-menyamakan timing narasinya dengan timeline. Musik dan efek transisi dibuat secara
+`asset_path` dapat menunjuk gambar PNG/JPEG atau footage lokal. Footage di-loop
+bila pendek, di-trim bila panjang, di-crop vertikal dan diekstrak pada FPS render
+sesuai durasi scene. JPEG intermediate dapat memakan disk besar; hapus
+`work/video_frames` setelah render. Daftarkan sumber/lisensi aset pihak ketiga
+melalui `AssetManager.register()`.
+
+TTS dibangkitkan per scene, dipercepat bila perlu, lalu dipad. Subtitle dibagi
+menjadi frasa maksimal tujuh kata dengan bobot panjang kata sepanjang durasi
+ucapan terukur, tanpa mengisi silence. Ini estimasi, bukan forced alignment.
+`--whisper-model tiny` mengaktifkan refinement opsional setelah
+`pip install openai-whisper`; model harus tersedia atau dapat diunduh. Hasil
+Whisper tetap harus diperiksa, terutama segmen yang melintasi batas scene.
+
+`--narration file.mp3` didecode ke PCM, diukur durasinya, dan melaporkan selisih
+dengan target di log. Audio panjang dipercepat agar tidak memotong kata, audio
+pendek dipad. Tanpa Whisper, timing per scene untuk narasi eksternal adalah
+perkiraan mengikuti timeline; siapkan scene yang sesuai rekaman.
+
+Musik dan efek transisi dibuat secara
 sintetis oleh modul audio sehingga tidak memerlukan unduhan musik berlisensi.
 
 Piper memerlukan executable `piper`, file `.onnx`, dan konfigurasi `.onnx.json`
 di sampingnya. Model harus dipilih pengguna sesuai bahasa dan lisensi; sistem
 tidak menganggap semua model Piper mendukung Indonesia. Simpan model di `models/`
 untuk cache workflow dan atur variable `PIPER_MODEL_PATH` ke path relatif tersebut.
-Jika model belum tersedia, workflow menggunakan espeak-ng Indonesia. Suara fallback
+Jika model dipilih tetapi pasangan file/executable tidak tersedia, pipeline gagal dengan pesan eksplisit. Tanpa model, workflow menggunakan espeak-ng Indonesia. Suara fallback
 ini robotik. Piper dan provider remote belum termasuk verifikasi end-to-end lokal.
 
 Secret opsional: `SCRIPT_API_KEY`, `PEXELS_API_KEY`. Endpoint/model menggunakan
@@ -140,3 +155,22 @@ dan asset yang hilang. Log ada di `work/logs`; manifest dan laporan ada di `work
 Jalankan `pytest -q` untuk pengujian unit dan integrasi TTS nyata (integrasi dilewati
 jika dependency sistem tidak tersedia). Workflow GitHub sendiri perlu dijalankan
 melalui tab Actions untuk memverifikasi cache dan artifact di layanan GitHub.
+
+
+Setup Piper: `pip install piper-tts`, lalu letakkan model suara Indonesia yang
+lisensinya telah diperiksa sebagai `models/id.onnx` dan `models/id.onnx.json`.
+Jalankan `python -m ai_shorts_studio.cli --topic "Demo" --piper-model models/id.onnx`.
+JSON rusak, pasangan hilang, timeout, dan kegagalan executable dilaporkan tanpa
+fallback diam-diam. Jangan commit model. Workflow tidak mengunduh model otomatis.
+
+Untuk remote, atur environment `SCRIPT_API_ENDPOINT` (URL lengkap chat completions),
+`SCRIPT_API_MODEL`, dan `SCRIPT_API_KEY`, lalu gunakan `--provider remote`.
+Timeout 60 detik; HTTP error atau respons malformed gagal dengan pesan tersanitasi.
+Tidak ada retry otomatis. Workflow menyediakan pilihan provider dan remote-assets;
+isi repository secrets `SCRIPT_API_KEY`, `PEXELS_API_KEY` dan variables
+`SCRIPT_API_ENDPOINT`, `SCRIPT_API_MODEL` bila diperlukan.
+
+Pengujian: `pip install -e '.[dev]' && pytest -q`. Test provider remote dan Piper
+memakai mock; integrasi offline memakai FFmpeg/espeak nyata. Untuk audit hasil:
+`ffprobe -v error -show_streams -show_format -of json media/short_kebiasaan_kecil.mp4`
+dan `ffmpeg -v error -xerror -i media/short_kebiasaan_kecil.mp4 -f null -`.

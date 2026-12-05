@@ -25,11 +25,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--script-file", type=Path, help="File teks/JSON naskah manual")
     parser.add_argument("--provider", choices=["manual", "remote"], default="manual")
     parser.add_argument("--narration", type=Path, help="WAV/MP3 narasi pengguna (opsional)")
+    parser.add_argument("--whisper-model", help="Refinement opsional, membutuhkan openai-whisper dan model lokal")
     parser.add_argument("--piper-model", type=Path, help="Path model Piper bahasa Indonesia (opsional)")
     parser.add_argument("--remote-assets", action="store_true", help="Cari Wikimedia; Pexels hanya dengan PEXELS_API_KEY")
     parser.add_argument("--work-dir", type=Path, default=Path("work"))
     parser.add_argument("--output-dir", type=Path, default=Path("output"))
-    parser.add_argument("--fps", type=int, default=12)
+    parser.add_argument("--fps", type=int, default=24)
     parser.add_argument("--bitrate", default="6M")
     parser.add_argument("--crf", type=int, default=21)
     parser.add_argument("--ffmpeg", default="ffmpeg")
@@ -44,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.script_file:
         script_text = args.script_file.read_text(encoding="utf-8")
     provider = ManualScriptProvider() if args.provider == "manual" else OpenAICompatibleProvider()
-    config = StudioConfig(duration=args.duration, visual_theme=args.visual_theme, voice=args.voice, fps=args.fps,
+    config = StudioConfig(whisper_model=args.whisper_model, duration=args.duration, visual_theme=args.visual_theme, voice=args.voice, fps=args.fps,
                           ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe, bitrate=args.bitrate, crf=args.crf,
                           piper_model=args.piper_model or (Path(os.environ["PIPER_MODEL_PATH"]) if os.getenv("PIPER_MODEL_PATH") else None),
                           pexels_api_key=os.getenv("PEXELS_API_KEY"),

@@ -17,6 +17,16 @@ on:
       voice:
         description: Voice espeak atau model Piper yang dikonfigurasi
         default: id
+      fps:
+        description: FPS render (8–30, default 24)
+        default: '24'
+      provider:
+        type: choice
+        options: [manual, remote]
+        default: manual
+      remote_assets:
+        type: boolean
+        default: false
       script:
         description: Naskah teks atau JSON opsional
         required: false
@@ -27,6 +37,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      FPS: ${{ inputs.fps }}
+      PROVIDER: ${{ inputs.provider }}
+      REMOTE_ASSETS: ${{ inputs.remote_assets }}
+      SCRIPT_API_KEY: ${{ secrets.SCRIPT_API_KEY }}
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      SCRIPT_API_ENDPOINT: ${{ vars.SCRIPT_API_ENDPOINT }}
+      SCRIPT_API_MODEL: ${{ vars.SCRIPT_API_MODEL }}
       TOPIC: ${{ inputs.topic }}
       DURATION: ${{ inputs.duration }}
       THEME: ${{ inputs.visual_theme }}
@@ -39,7 +56,9 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: |
+            pyproject.toml
+            requirements.txt
       - name: Install system dependencies
         run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core
       - uses: actions/cache@v4
@@ -57,7 +76,9 @@ jobs:
         run: pytest -q
       - name: Generate script, collect assets, synthesize, render and validate
         run: |
-          python -m ai_shorts_studio.cli --topic "$TOPIC" --duration "$DURATION" --visual-theme "$THEME" --voice "$VOICE" --script "$MANUAL_SCRIPT" --output-dir media
+          asset_args=()
+          if [ "$REMOTE_ASSETS" = "true" ]; then asset_args+=(--remote-assets); fi
+          python -m ai_shorts_studio.cli --fps "$FPS" --provider "$PROVIDER" "${asset_args[@]}" --topic "$TOPIC" --duration "$DURATION" --visual-theme "$THEME" --voice "$VOICE" --script "$MANUAL_SCRIPT" --output-dir media
       - name: Upload playable MP4
         uses: actions/upload-artifact@v4
         with:

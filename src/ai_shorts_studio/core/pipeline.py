@@ -57,6 +57,17 @@ class PipelineRunner:
         planner = ScenePlanner()
         scenes = self._stage("scene_planning", lambda: load_scenes(scenes_file, self.config.duration) if scenes_file else planner.plan(script, self.config.duration, self.paths.work / "scenes.json"))
 
+        # Quantize cumulative boundaries, avoiding drift across many short scenes.
+        elapsed = 0.0
+        boundary = 0
+        for scene in scenes:
+            elapsed += scene.duration
+            next_boundary = round(elapsed * self.config.fps)
+            if next_boundary <= boundary:
+                raise StageError("scene_planning", "Scene lebih pendek dari satu frame")
+            scene.duration = (next_boundary - boundary) / self.config.fps
+            boundary = next_boundary
+
         def collect():
             manager = AssetManager(self.paths.assets, self.config.max_asset_bytes)
             records = manager.collect(topic, enabled=self.config.collect_remote_assets, pexels_api_key=self.config.pexels_api_key)
@@ -64,7 +75,7 @@ class PipelineRunner:
                         for kind in ("image", "video")}
             # Use explicit visual hints; otherwise the generated abstract scene design stays intact.
             for kind, assets in eligible.items():
-                for scene, record in zip((s for s in scenes if s.kind == kind), assets):
+                for scene, record in zip((s for s in scenes if s.kind == kind and not s.asset_path), assets):
                     scene.asset_path = record.path
             return records
         self._stage("asset_collection", collect)
@@ -74,14 +85,15 @@ class PipelineRunner:
                 raise StageError("asset_collection", f"Asset hilang: {scene.asset_path}")
 
         voice = VoiceGenerator(self.paths.audio, piper_model=self.config.piper_model, voice=self.config.voice, ffmpeg_bin=self.config.ffmpeg_bin)
-        audio = self._stage("voice_generation", lambda: voice.generate(script, scenes, self.config.duration, supplied_narration))
+        audio = self._stage("voice_generation", lambda: voice.generate(script, scenes, self.config.duration, supplied_narration, self.config.whisper_model))
+        (self.paths.work / "scenes.json").write_text(json.dumps([s.to_dict() for s in scenes], ensure_ascii=False, indent=2), encoding="utf-8")
         mixed_audio = self._stage("audio_mixing", lambda: mix_audio(audio, scenes, self.paths.audio, self.config.ffmpeg_bin))
         audio = AudioPlan(mixed_audio, audio.music_path, audio.subtitles_path, audio.duration, audio.provider)
         (self.paths.work / "audio_plan.json").write_text(json.dumps({"narration": str(audio.narration_path), "music": str(audio.music_path),
                                                                       "subtitles": str(audio.subtitles_path), "provider": audio.provider}, indent=2), encoding="utf-8")
 
         renderer = FrameRenderer(self.config.width, self.config.height, self.config.visual_theme)
-        self._stage("graphics_asset_preparation", lambda: renderer.prepare_video_assets(scenes, self.paths.work, self.config.ffmpeg_bin))
+        self._stage("graphics_asset_preparation", lambda: renderer.prepare_video_assets(scenes, self.paths.work, self.config.ffmpeg_bin, self.config.fps))
         (self.paths.work / "graphics_manifest.json").write_text(json.dumps({"engine": "Pillow", "fps": self.config.fps,
                                                                                 "canvas": [self.config.width, self.config.height],
                                                                                 "scene_count": len(scenes)}, indent=2), encoding="utf-8")

@@ -12,9 +12,10 @@ from .errors import StudioError
 class StudioConfig:
     width: int = 1080
     height: int = 1920
-    fps: int = 12
+    fps: int = 24
     duration: float = 45.0
     visual_theme: str = "cinematic-neon"
+    whisper_model: str | None = None
     voice: str = "id"
     ffmpeg_bin: str = "ffmpeg"
     ffprobe_bin: str = "ffprobe"

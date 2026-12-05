@@ -97,12 +97,21 @@ def validate_video(video: Path, expected_duration: float, ffprobe_bin: str = "ff
     report.checks["video_stream"] = video_stream is not None
     report.checks["resolution"] = bool(video_stream and video_stream.get("width") == 1080 and video_stream.get("height") == 1920)
     report.checks["aspect_ratio"] = bool(video_stream and abs((video_stream.get("width", 0) / max(1, video_stream.get("height", 1))) - 9 / 16) < 0.002)
-    report.checks["duration"] = abs(measured_duration - expected_duration) <= 1.0
+    report.checks["duration"] = 29.95 <= measured_duration <= 60.1 and abs(measured_duration - expected_duration) <= 0.15
+    if video_stream:
+        from fractions import Fraction
+        fps = float(Fraction(video_stream.get("avg_frame_rate", "0/1")))
+        report.measurements["fps"] = fps
+        report.checks["fps"] = 8 <= fps <= 30
+        report.checks["pixel_format"] = video_stream.get("pix_fmt") == "yuv420p"
+        report.checks["square_pixels"] = video_stream.get("sample_aspect_ratio", "1:1") == "1:1"
+    if audio_stream:
+        report.checks["audio_duration"] = abs(float(audio_stream.get("duration", measured_duration)) - expected_duration) <= 0.15
     report.checks["audio_stream"] = audio_stream is not None and audio_stream.get("codec_name") == "aac"
     report.checks["h264"] = bool(video_stream and video_stream.get("codec_name") == "h264")
     decode_executable = ffmpeg_bin if Path(ffmpeg_bin).exists() else shutil.which(ffmpeg_bin)
     if decode_executable:
-        decode = subprocess.run([decode_executable, "-v", "error", "-i", str(video), "-f", "null", "-"],
+        decode = subprocess.run([decode_executable, "-v", "error", "-xerror", "-i", str(video), "-f", "null", "-"],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         report.checks["decode_integrity"] = decode.returncode == 0 and not decode.stderr.strip()
         if decode.returncode or decode.stderr.strip():
