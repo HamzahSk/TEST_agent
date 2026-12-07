@@ -68,12 +68,21 @@ class OpenAICompatibleProvider(ScriptProvider):
         if not self.endpoint or not self.api_key:
             raise RuntimeError("SCRIPT_API_ENDPOINT dan SCRIPT_API_KEY harus tersedia untuk provider remote")
         prompt = script_text or f"Tulis naskah bahasa Indonesia untuk video vertikal {duration:.0f} detik tentang {topic}."
-        response = requests.post(self.endpoint, headers={"Authorization": f"Bearer {self.api_key}"}, json={
-            "model": self.model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.7,
-        }, timeout=60)
-        response.raise_for_status()
-        data = response.json()
-        content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-        if not content:
-            raise RuntimeError("Provider script mengembalikan respons kosong")
-        return ManualScriptProvider().generate(topic, duration, content)
+        try:
+            response = requests.post(self.endpoint, headers={"Authorization": f"Bearer {self.api_key}"}, json={
+                "model": self.model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.7,
+            }, timeout=60)
+            response.raise_for_status()
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("konten kosong")
+        except requests.RequestException as exc:
+            # Never include response bodies, headers, or URLs that could contain keys.
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            raise RuntimeError(f"Provider remote gagal: {type(exc).__name__}, HTTP {status}") from None
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise RuntimeError("Provider remote mengembalikan JSON/choices/content tidak valid") from None
+        script = ManualScriptProvider().generate(topic, duration, content)
+        script.source = "remote"
+        return script

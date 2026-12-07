@@ -18,7 +18,8 @@ def test_image_and_video_backgrounds(tmp_path):
     video = tmp_path / 'background.mp4'
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-loop', '1', '-i', str(image_path), '-t', '1',
                     '-r', '2', '-threads', '2', '-pix_fmt', 'yuv420p', str(video)], check=True)
+    scene.duration = 2
     scene.kind, scene.asset_path = 'video', str(video)
     renderer.prepare_video_assets([scene], tmp_path)
-    assert renderer.asset_frames[str(video)]
+    assert len(renderer.asset_frames[str(video)]) == 48
     assert renderer.render_frame(scene, 0.5, 1, 1).size == (1080, 1920)

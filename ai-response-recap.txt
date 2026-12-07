@@ -1,15 +1,16 @@
 Codex recovery result: success
 Attempts used: 1/5
 Resume turns: 0
-Session ID: 01a23f23-cdd4-7490-8363-311c9e5cce8f
+Session ID: 01a24860-7c7e-7ed0-9121-9acb132a57b7
 Last status: completed
 
 Final Codex response:
-Video contoh berhasil dibuat: [short_kebiasaan_kecil.mp4](/home/runner/work/TEST_agent/TEST_agent/media/short_kebiasaan_kecil.mp4).
+Perubahan selesai dan berhasil di-push ke `main`: **`105b1aa`** (`[skip ci]`). Worktree bersih.
 
-- 1080×1920, 30 detik, H.264/AAC.
-- Validasi dan decode penuh lulus; 9 tes lulus.
-- Pipeline modular, workflow Actions, dan [dokumentasi](/home/runner/work/TEST_agent/TEST_agent/README.md) tersedia.
-- Video tidak masuk commit.
+- Default 24 FPS, footage mengikuti durasi scene dengan trimming/looping.
+- Transisi blend/wipe, grafik data terstruktur, subtitle berdasarkan durasi ucapan, dan refinement Whisper opsional.
+- Penanganan Piper/remote diperjelas; workflow dan README diperbarui.
+- **17 test lulus**.
+- Video contoh: [short_kebiasaan_kecil.mp4](/home/runner/work/TEST_agent/TEST_agent/media/short_kebiasaan_kecil.mp4) — **1080×1920, 24 FPS, 30 detik, H.264 + AAC**. FFprobe dan decode penuh FFmpeg lulus. Binary tidak di-commit.
 
-Commit lokal: `2cdb5ee`. Push ditolak karena token GitHub tidak memiliki scope `workflow` untuk menambahkan `.github/workflows/generate-short.yml`. Workflow belum diuji di GitHub; pengujian lokal menggunakan espeak Indonesia tanpa API berbayar.
+Piper nyata, remote berautentikasi, Whisper, dan workflow GitHub belum teruji langsung karena dependency/model/kredensial tidak tersedia. Detail bukti dan batas pengujian ada di [verification.md](/home/runner/work/TEST_agent/TEST_agent/docs/verification.md).

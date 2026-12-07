@@ -1,6 +1,6 @@
 {
   "canvas": {"width": 1080, "height": 1920},
-  "fps": 12,
+  "fps": 24,
   "duration": 45,
   "language": "id",
   "visual_theme": "cinematic-neon",

@@ -67,7 +67,7 @@ class FrameRenderer:
             od.line((x, 0, x - 400, self.height), fill=accent + (22,), width=4)
         return Image.alpha_composite(base.convert("RGBA"), overlay)
 
-    def prepare_video_assets(self, scenes: list[Scene], work_dir: Path, ffmpeg_bin: str = "ffmpeg") -> None:
+    def prepare_video_assets(self, scenes: list[Scene], work_dir: Path, ffmpeg_bin: str = "ffmpeg", fps: int = 24) -> None:
         executable = ffmpeg_bin if Path(ffmpeg_bin).exists() else shutil.which(ffmpeg_bin)
         for scene in scenes:
             if scene.kind != "video" or not scene.asset_path or not Path(scene.asset_path).exists():
@@ -75,25 +75,28 @@ class FrameRenderer:
             if not executable:
                 raise RuntimeError("FFmpeg diperlukan untuk mengekstrak background video")
             source = Path(scene.asset_path)
-            frame_dir = work_dir / "video_frames" / source.stem
+            frame_dir = work_dir / "video_frames" / scene.id
             frame_dir.mkdir(parents=True, exist_ok=True)
+            for stale in frame_dir.glob("frame_*.jpg"):
+                stale.unlink()
             pattern = frame_dir / "frame_%04d.jpg"
-            result = subprocess.run([executable, "-y", "-i", str(source), "-vf",
-                                     f"fps=2,scale={self.width}:{self.height}:force_original_aspect_ratio=increase,crop={self.width}:{self.height}",
-                                     "-frames:v", "32", "-q:v", "4", str(pattern)],
+            result = subprocess.run([executable, "-y", "-v", "error", "-stream_loop", "-1", "-i", str(source), "-t", str(scene.duration), "-vf",
+                                     f"fps={fps},scale={self.width}:{self.height}:force_original_aspect_ratio=increase,crop={self.width}:{self.height}",
+                                     "-frames:v", str(max(1, round(scene.duration * fps))), "-threads", "2", "-q:v", "4", str(pattern)],
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if result.returncode:
                 raise RuntimeError(f"Gagal menyiapkan video background {source}: {result.stderr[-600:]}")
             frames = sorted(frame_dir.glob("frame_*.jpg"))
             if not frames:
                 raise RuntimeError(f"Video background tidak menghasilkan frame: {source}")
+            self.asset_frames[scene.id] = frames
             self.asset_frames[str(source)] = frames
 
     def _background_asset(self, base: Image.Image, scene: Scene, progress: float) -> Image.Image:
         if not scene.asset_path or not Path(scene.asset_path).exists():
             return base
         try:
-            frames = self.asset_frames.get(str(Path(scene.asset_path)))
+            frames = self.asset_frames.get(scene.id) or self.asset_frames.get(str(Path(scene.asset_path)))
             source = frames[min(len(frames) - 1, int(progress * len(frames)))] if frames else Path(scene.asset_path)
             asset = Image.open(source).convert("RGB")
             asset = ImageOps.fit(asset, (self.width, self.height), method=Image.Resampling.LANCZOS,
@@ -148,13 +151,17 @@ class FrameRenderer:
             draw.line((815, 1090, 910, 1010), fill=(255, 255, 255), width=8)
         elif scene.layout == "chart":
             draw.multiline_text((80, 420), text, font=self.font_body, fill=(250, 252, 255), spacing=16)
-            # Illustrate steps, never invent statistical measurements.
-            values = [0.25, 0.5, 0.75, 1.0]
-            for bar, value in enumerate(values):
-                x = 110 + bar * 220
-                top = self.height - 500 - int(value * 470 * min(1, progress * 2.0))
-                draw.rounded_rectangle((x, top, x + 125, self.height - 450), radius=18, fill=accent)
-                draw.text((x + 35, self.height - 410), f"{bar + 1:02d}", font=self.font_small, fill=(225, 235, 250))
+            items = scene.data.get("items", [])
+            if items:
+                maximum = max(float(item["value"]) for item in items) or 1
+                for n, item in enumerate(items[:4]):
+                    y = 1000 + n * 130
+                    length = int(760 * float(item["value"]) / maximum * min(1, progress * 2))
+                    draw.rounded_rectangle((110, y, 110 + max(2, length), y + 30), radius=10, fill=accent)
+                    draw.text((110, y + 40), f'{item["label"]}: {item["value"]} {scene.data.get("unit", "")}', font=self.font_small, fill="white")
+            else:
+                # Text emphasis carries the message when no sourced data is supplied.
+                draw.line((80, 1000, 80 + int(850 * progress), 1000), fill=accent, width=12)
         elif scene.layout == "quote":
             draw.text((90, 470), "\"", font=self.font_huge, fill=accent)
             draw.multiline_text((110, 700), text, font=self.font_body, fill=(250, 252, 255), spacing=24)
@@ -174,7 +181,13 @@ class FrameRenderer:
             draw = ImageDraw.Draw(image)
         self._draw_chrome(draw, scene, progress, index, total)
         # Scene-local subtitle treatment remains readable even when a user disables SRT burn-in.
-        subtitle = self._wrap(draw, scene.subtitle or scene.text, self.font_small, self.width - 240)
+        cue_text = scene.subtitle or scene.text
+        if "subtitle_cues" in scene.data:
+            local_time = progress * scene.duration
+            cue_text = next((c["text"] for c in scene.data["subtitle_cues"] if c["start"] <= local_time < c["end"]), "")
+        if not cue_text:
+            return image.convert("RGB")
+        subtitle = self._wrap(draw, cue_text, self.font_small, self.width - 240)
         sb = draw.multiline_textbbox((0, 0), subtitle, font=self.font_small, spacing=8)
         sw, sh = sb[2] - sb[0], sb[3] - sb[1]
         sx = (self.width - sw) // 2

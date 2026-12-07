@@ -66,8 +66,15 @@ def load_scenes(path: Path, total_duration: float) -> list[Scene]:
             raise ValueError(f"Layout tidak dikenal: {scene.layout}")
         if scene.animation not in ScenePlanner.animations:
             raise ValueError(f"Animasi tidak dikenal: {scene.animation}")
-        if scene.transition != "fade":
-            raise ValueError("Transition yang didukung saat ini: fade")
+        if scene.transition not in {"fade", "crossfade", "wipe", "cut"}:
+            raise ValueError("Transition: fade, crossfade, wipe, cut")
+        items = scene.data.get("items", [])
+        if items:
+            if len(items) > 4 or not scene.data.get("source"):
+                raise ValueError("Grafik membutuhkan maksimal 4 item dan data.source")
+            for item in items:
+                if not isinstance(item.get("label"), str) or len(item["label"]) > 30 or not isinstance(item.get("value"), (int, float)) or not math.isfinite(item["value"]) or item["value"] < 0:
+                    raise ValueError("Item grafik harus memiliki label pendek dan value nonnegatif")
     if abs(sum(s.duration for s in scenes) - total_duration) > 0.01:
         raise ValueError("Total durasi scene JSON harus sama dengan --duration")
     return scenes

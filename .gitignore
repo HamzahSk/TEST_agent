@@ -12,3 +12,6 @@ media/*
 prompt.md
 output_artifact/
 codex_diagnostics/
+
+models/
+*.onnx.json
