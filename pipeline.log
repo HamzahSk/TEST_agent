@@ -1,0 +1,28 @@
+2026-12-05 23:00:07,906 INFO ai_shorts_studio.pipeline: Stage script_generation dimulai
+2026-12-05 23:00:07,906 INFO ai_shorts_studio.pipeline: Stage script_generation selesai
+2026-12-05 23:00:07,907 INFO ai_shorts_studio.pipeline: Stage scene_planning dimulai
+2026-12-05 23:00:07,907 INFO ai_shorts_studio.pipeline: Stage scene_planning selesai
+2026-12-05 23:00:07,907 INFO ai_shorts_studio.pipeline: Stage asset_collection dimulai
+2026-12-05 23:00:07,907 INFO ai_shorts_studio.assets: Asset remote dilewati (offline mode); memakai abstract backgrounds
+2026-12-05 23:00:07,907 INFO ai_shorts_studio.pipeline: Stage asset_collection selesai
+2026-12-05 23:00:07,908 INFO ai_shorts_studio.pipeline: Stage voice_generation dimulai
+2026-12-05 23:00:09,457 INFO ai_shorts_studio.pipeline: Stage voice_generation selesai
+2026-12-05 23:00:09,458 INFO ai_shorts_studio.pipeline: Stage audio_mixing dimulai
+2026-12-05 23:00:09,969 INFO ai_shorts_studio.pipeline: Stage audio_mixing selesai
+2026-12-05 23:00:09,970 INFO ai_shorts_studio.pipeline: Stage graphics_asset_preparation dimulai
+2026-12-05 23:00:09,970 INFO ai_shorts_studio.pipeline: Stage graphics_asset_preparation selesai
+2026-12-05 23:00:09,970 INFO ai_shorts_studio.pipeline: Stage graphics_composition dimulai
+2026-12-05 23:00:09,970 INFO ai_shorts_studio.pipeline: Stage graphics_composition selesai
+2026-12-05 23:00:09,970 INFO ai_shorts_studio.pipeline: Stage ffmpeg_rendering dimulai
+2026-12-05 23:00:09,970 INFO ai_shorts_studio.pipeline: Stage ffmpeg_rendering selesai
+2026-12-05 23:00:09,970 INFO ai_shorts_studio.pipeline: Stage ffmpeg_rendering_frames dimulai
+2026-12-05 23:00:09,970 INFO ai_shorts_studio.rendering: Rendering scene_01 (8.8s)
+2026-12-05 23:00:23,954 INFO ai_shorts_studio.rendering: Rendering scene_02 (9.8s)
+2026-12-05 23:00:31,537 INFO ai_shorts_studio.rendering: Rendering scene_03 (9.3s)
+2026-12-05 23:00:38,532 INFO ai_shorts_studio.rendering: Rendering scene_04 (8.8s)
+2026-12-05 23:00:43,870 INFO ai_shorts_studio.rendering: Rendering scene_05 (8.3s)
+2026-12-05 23:00:56,454 DEBUG ai_shorts_studio.rendering: FFmpeg command: /usr/bin/ffmpeg -y -f concat -safe 0 -i /home/runner/work/TEST_agent/TEST_agent/work/scenes.concat.txt -i /home/runner/work/TEST_agent/TEST_agent/work/audio/mix.wav -map 0:v:0 -map 1:a:0 -t 45.000 -c:v copy -c:a aac -b:a 128k -ar 44100 -ac 2 -af apad -movflags +faststart /home/runner/work/TEST_agent/TEST_agent/media/short_kebiasaan_kecil.mp4
+2026-12-05 23:00:57,940 INFO ai_shorts_studio.pipeline: Stage ffmpeg_rendering_frames selesai
+2026-12-05 23:00:57,940 INFO ai_shorts_studio.pipeline: Stage quality_validation dimulai
+2026-12-05 23:00:59,320 INFO ai_shorts_studio.pipeline: Stage quality_validation selesai
+2026-12-05 23:00:59,321 ERROR ai_shorts_studio: Pipeline gagal: [quality_validation] Typography overflow pada scene_05; pecah teks menjadi scene lebih pendek; pixel_format; subtitle_overflow

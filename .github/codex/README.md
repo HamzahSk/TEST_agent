@@ -85,6 +85,8 @@ Contoh isi `prompt.md` untuk melanjutkan sesi:
 lanjutkan dari patch yang tadi, tambahkan dukungan versi 10.2
 
 <!-- codex-session: 019ad9c5-1e2b-7c3f-8a4b-6d5e2f1a0b9c -->
+<freepi: 019ad9c5-1e2b-7c3f-8a4b-6d5e2f1a0b9c>
+<freepi>
 ```
 
 Bentuk penanda lain yang juga dikenali:
