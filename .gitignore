@@ -15,3 +15,7 @@ codex_diagnostics/
 
 models/
 *.onnx.json
+
+yt-clipper/output/
+yt-cookies.txt
+*.cookies.txt

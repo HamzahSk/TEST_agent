@@ -1,86 +1,100 @@
 name: yt-clipper
+
 on:
   workflow_dispatch:
     inputs:
       youtube_url:
-        description: URL YouTube
+        description: URL video YouTube yang diunduh
         required: true
-        type: string
-      aspect_ratio:
-        description: Rasio keluaran
-        type: choice
-        default: '9:16'
-        options: ['9:16', '16:9', '1:1', '4:5']
-      crop_mode:
-        description: Framing
-        type: choice
-        default: smart-track
-        options: [smart-track, center, blur-pad]
-      max_clips:
-        type: string
-        default: '3'
-      clip_duration:
-        description: Durasi target dalam detik
-        type: string
-        default: '45'
-      language:
-        type: string
-        default: id
-      burn_subtitles:
+      max_height:
+        description: Batas resolusi video (default 1080)
+        default: '1080'
+        required: true
+      use_cookies:
+        description: Pakai secret YTDLP_COOKIES untuk login
         type: boolean
         default: true
+
 permissions:
   contents: read
+
 jobs:
-  clip:
+  download:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 30
+    env:
+      YTDLP_COOKIES: ${{ secrets.YTDLP_COOKIES }}
+      YOUTUBE_URL: ${{ inputs.youtube_url }}
+      MAX_HEIGHT: ${{ inputs.max_height }}
+      USE_COOKIES: ${{ inputs.use_cookies }}
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: yt-clipper/requirements.txt
-      - uses: actions/cache@v4
+
+      - name: Install system dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+
+      # yt-dlp >= 2025.11.12 butuh JavaScript runtime untuk YouTube. Deno adalah
+      # satu-satunya yang aktif secara default, jadi harus ada di PATH.
+      # Tanpa ini, cookie login pun tetap berakhir 403 / bot-check.
+      - uses: denoland/setup-deno@v2
         with:
-          path: ~/.cache/huggingface
-          key: whisper-${{ runner.os }}-base-v1
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          python -m pip install -e ./yt-clipper
-          python -m pip install --upgrade yt-dlp
+          deno-version: v2.x
+
+      - name: Install yt-clipper
+        run: python -m pip install -U -e ./yt-clipper pytest
+
       - name: Unit tests
-        run: python -m unittest discover -s yt-clipper/tests -v
-      - name: Produce clips
-        env:
-          VIDEO_URL: ${{ inputs.youtube_url }}
-          ASPECT: ${{ inputs.aspect_ratio }}
-          CROP: ${{ inputs.crop_mode }}
-          COUNT: ${{ inputs.max_clips }}
-          DURATION: ${{ inputs.clip_duration }}
-          LANGUAGE: ${{ inputs.language }}
-          BURN: ${{ inputs.burn_subtitles }}
+        run: python -m pytest -q yt-clipper/tests
+
+      - name: Prepare cookie file from secret
+        if: inputs.use_cookies
         shell: bash
         run: |
-          mkdir -p output/yt-clipper
-          flag=--no-burn-subtitles
-          if [[ "$BURN" == true ]]; then flag=--burn-subtitles; fi
-          yt-clipper --url "$VIDEO_URL" --aspect-ratio "$ASPECT" --crop-mode "$CROP" \
-            --max-clips "$COUNT" --clip-duration "$DURATION" --language "$LANGUAGE" \
-            "$flag" --output-dir output/yt-clipper 2>&1 | tee output/yt-clipper/console.log
-      - uses: actions/upload-artifact@v4
+          set -euo pipefail
+          if [ -z "${YTDLP_COOKIES:-}" ]; then
+            echo "::error::Secret YTDLP_COOKIES kosong. Jalankan yt-clipper/scripts/upload_cookies.py atau set use_cookies=false."
+            exit 1
+          fi
+          cookie_file="$RUNNER_TEMP/yt-cookies.txt"
+          printf '%s\n' "$YTDLP_COOKIES" > "$cookie_file"
+          chmod 600 "$cookie_file"
+          echo "COOKIE_FILE=$cookie_file" >> "$GITHUB_ENV"
+
+      - name: Diagnose runtime and cookies
         if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -c "import yt_dlp, sys; print('yt-dlp', yt_dlp.version.__version__); print('python', sys.version.split()[0])"
+          if command -v deno >/dev/null 2>&1; then deno --version | head -n 1; else echo "deno: TIDAK DITEMUKAN"; fi
+          if [ -n "${COOKIE_FILE:-}" ] && [ -f "${COOKIE_FILE}" ]; then
+            echo "header: $(head -n 1 "$COOKIE_FILE")"
+            awk -F'\t' 'NF==7 && $0 !~ /^#/ {n++} END {print "jumlah cookie:", n+0}' "$COOKIE_FILE"
+          else
+            echo "cookie file: tidak dipakai"
+          fi
+
+      - name: Download video
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(download --url "$YOUTUBE_URL" --output-dir yt-clipper/output --max-height "$MAX_HEIGHT" --verbose)
+          if [ -n "${COOKIE_FILE:-}" ]; then
+            args+=(--cookies "$COOKIE_FILE")
+          fi
+          python -m yt_clipper "${args[@]}"
+
+      - name: Upload video result
+        uses: actions/upload-artifact@v4
         with:
-          name: yt-clipper-${{ github.run_id }}
-          path: |
-            output/yt-clipper/clip-*.mp4
-            output/yt-clipper/combined.mp4
-            output/yt-clipper/*.srt
-            output/yt-clipper/*.ass
-            output/yt-clipper/*.json
-            output/yt-clipper/*.log
-          if-no-files-found: warn
-          retention-days: 7
+          name: yt-clipper-video
+          path: yt-clipper/output/*
+          if-no-files-found: error
+          retention-days: 14

@@ -1,61 +1,89 @@
+"""CLI ``yt-clipper``."""
+
+from __future__ import annotations
+
 import argparse
 import logging
-from pathlib import Path
-from .downloader import download
-from .transcriber import transcribe, subtitles
-from .analyzer import highlights
-from .smart_crop import track
-from .editor import SIZES, probe, render, combine
+import sys
+
+from .cookies import CookieError, cookie_names, resolve_cookie_file
+from .downloader import DEFAULT_MAX_HEIGHT, DownloadError, download_video
+
+LOGGER = logging.getLogger("yt_clipper")
 
 
-def main(argv=None):
-    p = argparse.ArgumentParser(description='Local YouTube highlight production')
-    source = p.add_mutually_exclusive_group(required=True)
-    source.add_argument('--url')
-    source.add_argument('--input',type=Path,help='Video lokal untuk pemrosesan tanpa YouTube')
-    p.add_argument('--aspect-ratio',choices=SIZES,default='9:16')
-    p.add_argument('--crop-mode',choices=['smart-track','center','blur-pad'],default='smart-track')
-    p.add_argument('--clip-duration',type=float,default=45)
-    p.add_argument('--max-clips',type=int,default=3)
-    p.add_argument('--subtitle-style',choices=['modern','karaoke'],default='karaoke')
-    p.add_argument('--whisper-model',default='base')
-    p.add_argument('--language',default='id')
-    p.add_argument('--local-model-only',action='store_true')
-    p.add_argument('--burn-subtitles',action=argparse.BooleanOptionalAction,default=True)
-    p.add_argument('--output-dir',type=Path,default=Path('output/yt-clipper'))
-    args = p.parse_args(argv)
-    if args.clip_duration <= 0 or args.max_clips <= 0:
-        p.error('clip-duration dan max-clips harus positif')
-    args.output_dir.mkdir(parents=True,exist_ok=True)
-    logging.basicConfig(level=logging.INFO,handlers=[logging.FileHandler(args.output_dir/'execution.log'),logging.StreamHandler()],force=True)
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="yt-clipper",
+        description="Unduh video YouTube dengan login cookie opsional.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    download = subparsers.add_parser("download", help="Unduh satu video YouTube")
+    download.add_argument("--url", required=True, help="URL video YouTube")
+    download.add_argument(
+        "--output-dir",
+        default="yt-clipper/output",
+        help="Direktori hasil unduhan (default: yt-clipper/output)",
+    )
+    download.add_argument(
+        "--cookies",
+        default=None,
+        help=(
+            "File cookie login: header mentah, snippet setRequestHeader, atau "
+            "format Netscape. Bisa juga lewat env YTDLP_COOKIES / YTDLP_COOKIES_FILE."
+        ),
+    )
+    download.add_argument(
+        "--max-height",
+        type=int,
+        default=DEFAULT_MAX_HEIGHT,
+        help=f"Batas resolusi vertikal (default: {DEFAULT_MAX_HEIGHT})",
+    )
+    download.add_argument("--verbose", action="store_true", help="Log debug")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(levelname)s %(message)s",
+    )
+
     try:
-        video = args.input or download(args.url,args.output_dir)
-        logging.info('Transcribing %s',video)
-        transcript = transcribe(video,args.whisper_model,args.language,args.local_model_only)
-        subtitles(transcript,args.output_dir/'transcript',*SIZES[args.aspect_ratio],args.subtitle_style)
-        duration = float(probe(video)['format']['duration'])
-        windows = highlights(video,transcript,duration,args.clip_duration,args.max_clips)
-        clips = []
-        for i, window in enumerate(windows,1):
-            start,end = window['start'],window['end']
-            shifted = []
-            for s in transcript:
-                if s['start'] < end and s['end'] > start:
-                    shifted.append(dict(start=max(0,s['start']-start),end=min(end,s['end'])-start,text=s['text'],words=[dict(start=max(0,w['start']-start),end=min(end,w['end'])-start,word=w['word']) for w in s['words'] if w['start']<end and w['end']>start]))
-            prefix = args.output_dir/f'clip-{i:02}'
-            subtitles(shifted,prefix,*SIZES[args.aspect_ratio],args.subtitle_style)
-            points = track(video,start,end) if args.crop_mode == 'smart-track' else []
-            import json
-            prefix.with_suffix('.tracking.json').write_text(json.dumps(points))
-            render(video,prefix.with_suffix('.mp4'),start,end,args.aspect_ratio,args.crop_mode,points,prefix.with_suffix('.ass') if args.burn_subtitles else None)
-            clips.append(prefix.with_suffix('.mp4'))
-            logging.info('Rendered %s',clips[-1])
-        combine(clips,args.output_dir/'combined.mp4')
-        logging.info('Pipeline selesai')
-    except Exception:
-        logging.exception('Pipeline gagal')
-        raise
+        cookie_file = resolve_cookie_file(args.cookies)
+        if cookie_file is not None:
+            names = cookie_names(cookie_file.read_text(encoding="utf-8"))
+            LOGGER.info(
+                "Cookie login dipakai (%d cookie: %s).", len(names), ", ".join(names)
+            )
+        else:
+            LOGGER.warning(
+                "Tidak ada cookie login. Video yang butuh akun akan gagal dengan "
+                "bot-check; set secret YTDLP_COOKIES atau pakai --cookies."
+            )
+
+        result = download_video(
+            args.url,
+            args.output_dir,
+            cookies_file=cookie_file,
+            max_height=args.max_height,
+        )
+    except (CookieError, DownloadError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    print(f"video: {result.path}")
+    if result.title:
+        print(f"judul: {result.title}")
+    if result.duration:
+        print(f"durasi: {result.duration:.1f} detik")
+    if result.width and result.height:
+        print(f"resolusi: {result.width}x{result.height}")
+    print(f"cookie: {'ya' if result.cookies_used else 'tidak'}")
+    return 0
 
 
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
