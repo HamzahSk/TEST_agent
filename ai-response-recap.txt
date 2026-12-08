@@ -1,21 +1,28 @@
 Codex recovery result: success
 Attempts used: 2/5
 Resume turns: 1
-Session ID: 01a252e0-04b7-7c31-bcae-444c56cb01f0
+Session ID: 01a25383-8716-7341-9532-5c2080d5d88b
 Last status: completed
 
 Final Codex response:
-Pekerjaan sudah selesai dan commit `7558956` berhasil dipush ke `main`.
+Selesai dan sudah di-push ke `main`.
 
 Perubahan utama:
-- Pipeline yt-clipper lengkap dipulihkan.
-- Dukungan cookie Netscape, secret `YTDLP_COOKIES`, dan `--cookies-from-browser`.
-- Validasi URL YouTube serta pesan error bot-check/login.
-- Workflow GitHub Actions kembali menghasilkan klip, subtitle, smart crop, dan artifact.
-- Dokumentasi dan dependensi diperbarui.
+
+- Crop expression dibatasi maksimal 40 keyframe, menghindari FFmpeg exit 234.
+- Error FFmpeg mencatat stderr lengkap.
+- Highlight kini sentence-safe dengan pre/post-roll, topic scoring, hook, kepadatan, closure, anti-overlap, dan fallback LLM deterministik.
+- Ditambahkan `--topic`, durasi minimum/maksimum, dan `--subtitle-size`.
+- Silence trimming, audio mastering, dead-zone tracking, eye-level framing, dan micro-zoom.
+- Subtitle ASS 1080×1920, font 68–82 px, safe zone, outline/shadow, chunk 2–4 kata, active-word highlighting.
+- Workflow dan README diperbarui.
+- Test baru untuk crop panjang, sentence boundary, topic ranking, dan subtitle.
 
 Verifikasi:
 
-- `33 passed, 1 skipped` untuk test yt-clipper.
-- `14 passed, 3 skipped` untuk seluruh test repository.
-- `py_compile` dan `git diff --check` berhasil.
+- `35 passed, 1 skipped` untuk `yt-clipper/tests`
+- `17 passed` untuk test suite root
+- Smoke render FFmpeg + ffprobe berhasil: H.264 1080×1920
+- Git status bersih
+
+Commit: `80921fc feat(yt-clipper): improve editorial clipping and rendering [skip ci]`
