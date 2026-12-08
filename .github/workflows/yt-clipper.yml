@@ -15,8 +15,8 @@ on:
       crop_mode:
         description: Framing
         type: choice
-        default: smart-track
-        options: [smart-track, center, blur-pad]
+        default: auto
+        options: [auto, smart-track, center, blur-pad]
       max_clips:
         description: Jumlah klip
         type: string
@@ -129,7 +129,6 @@ jobs:
           name: yt-clipper-${{ github.run_id }}
           path: |
             output/yt-clipper/clip-*.mp4
-            output/yt-clipper/combined.mp4
             output/yt-clipper/*.srt
             output/yt-clipper/*.ass
             output/yt-clipper/*.json

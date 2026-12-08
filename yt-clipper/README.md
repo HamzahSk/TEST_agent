@@ -5,7 +5,7 @@ agar unduhan tidak diblokir bot-check (`Sign in to confirm you're not a bot`,
 HTTP 403, batas usia, atau video terbatas).
 
 Pipeline lengkap tersedia: unduhan YouTube, transkripsi Whisper, pemilihan
-highlight, smart crop, subtitle, dan penggabungan klip. Mode `download` tetap
+highlight, smart crop, subtitle, dan klip individual. Mode `download` tetap
 tersedia untuk menguji unduhan saja.
 
 ## Struktur
@@ -24,7 +24,7 @@ yt-clipper/
 
 ## Instalasi
 
-Butuh Python 3.10+, `ffmpeg` (untuk merge audio/video), dan akses jaringan.
+Butuh Python 3.10+, `ffmpeg` (untuk render audio/video), dan akses jaringan.
 
 Sejak yt-dlp **2025.11.12**, YouTube juga butuh **JavaScript runtime**. Deno
 adalah satu-satunya yang aktif secara default; tanpa itu yt-dlp melewatkan
@@ -113,7 +113,7 @@ permission `600`, lalu meneruskannya ke `yt-dlp` lewat `--cookies`.
 ```bash
 # pipeline lengkap dengan cookie dari secret/environment
 YTDLP_COOKIES="$(cat cookie.txt)" python -m yt_clipper --url "https://youtu.be/VIDEO_ID" \
-  --aspect-ratio 9:16 --crop-mode smart-track --clip-duration 45 --max-clips 3 \
+  --aspect-ratio 9:16 --crop-mode auto --clip-duration 45 --max-clips 3 \
   --topic "audio mastering" --subtitle-size large \
   --language id --output-dir output/yt-clipper
 
@@ -190,3 +190,20 @@ python -m pytest -q yt-clipper/tests
 Test mencakup parsing snippet DevTools, pembentukan file Netscape, permission
 file, pemilihan format, dan penerusan `cookiefile` ke yt-dlp (dengan modul
 `yt_dlp` palsu, tanpa jaringan).
+
+## Framing dan kompresi
+
+Default `--crop-mode auto` mengunci wajah dominan setelah tiga deteksi stabil.
+Hard cut mereset EMA; tanpa wajah stabil, seluruh gambar tampil di tengah
+latar blur gelap tanpa panning atau zoom. Deteksi disampling tiap 0,25 detik;
+wajah kecil/profil dapat beralih ke blur-pad sebagai komposisi aman.
+`smart-track`, `center`, dan `blur-pad` tetap dapat dipilih manual.
+
+Kanvas mengikuti sisi pendek sumber: maksimal 720 untuk sumber di bawah
+1080p, maksimal 1080 untuk sumber >=1080p, selalu genap. Subtitle ASS mengikuti
+resolusi kanvas. H.264 memakai preset medium, `--crf 24`, VBV 2500k/5000k,
+AAC 128k/44,1 kHz, dan FPS sumber hingga 30. Ukuran 5–12 MB untuk 45–60 detik
+adalah sasaran, bukan jaminan: kompleksitas gambar memengaruhi bitrate.
+Unduhan dibatasi resolusi aslinya (maksimal 1080p), tanpa upscale/transcode tambahan.
+Output hanya `clip-XX.mp4` beserta subtitle, tracking, dan metadata; tidak ada
+render gabungan.

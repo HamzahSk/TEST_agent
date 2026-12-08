@@ -3,7 +3,7 @@ import logging
 import re
 import subprocess
 from pathlib import Path
-from .smart_crop import expression
+from .smart_crop import expression, step_expression
 
 SIZES = {'9:16':(1080,1920),'16:9':(1920,1080),'1:1':(1080,1080),'4:5':(1080,1350)}
 
@@ -12,16 +12,36 @@ def probe(path):
     return json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(path)]))
 
 
-def framing(ratio, mode, points=()):
+def output_size(width, height, ratio):
+    # Cap the output canvas by source short edge; keep exact, even aspect ratios.
+    from math import gcd
     w,h = SIZES[ratio]
+    cap = 1080 if min(width, height) >= 1080 else min(720, width, height)
+    unit = gcd(w,h)
+    rw,rh = w//unit,h//unit
+    scale = max(2, int(cap/min(rw,rh))//2*2)
+    return rw*scale, rh*scale
+
+
+def framing(ratio, mode, points=(), size=None):
+    w,h = size or SIZES[ratio]
+    pad = f'split[bg][fg];[bg]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},gblur=sigma=20,eq=brightness=-0.12[b];[fg]scale={w}:{h}:force_original_aspect_ratio=decrease[f];[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1'
+    if mode == 'auto' and ratio != '16:9':
+        face_points = [p for p in points if len(p) > 3 and p[3] == 'face-lock']
+        if not face_points:
+            return pad
+        active = [(p[0], int(len(p) > 3 and p[3] == 'face-lock')) for p in points]
+        enable = step_expression(active, 1)
+        crop = framing(ratio, 'smart-track', face_points, (w,h))
+        return f"split[padin][cropin];[padin]{pad}[padded];[cropin]{crop}[cropped];[padded][cropped]overlay=enable='{enable}',setsar=1"
     if mode == 'blur-pad' and ratio != '16:9':
-        return f'split[bg][fg];[bg]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=20:2[b];[fg]scale={w}:{h}:force_original_aspect_ratio=decrease[f];[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1'
+        return pad
     if ratio == '16:9':
         return f'scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1'
-    x = expression(points,1) if mode == 'smart-track' else '.5'
-    y = expression(points,2) if mode == 'smart-track' else '.5'
+    x = step_expression(points,1) if mode == 'smart-track' and points else '.5'
+    y = step_expression(points,2) if mode == 'smart-track' and points else '.5'
     return (f"crop=w='min(iw,ih*{w}/{h})':h='min(ih,iw*{h}/{w})':"
-            f"x='max(0,min(iw-ow,iw*({x})-ow/2))':y='max(0,min(ih-oh,ih*({y})-oh*.4))',"
+            f"x='max(0,min(iw-ow,iw*({x})-ow/2))':y='max(0,min(ih-oh,ih*({y})-oh/3))',"
             f'scale={w}:{h},setsar=1')
 
 
@@ -72,7 +92,16 @@ def retime_segments(segments, start, ranges, fade=.03):
     return result
 
 
-def render(source, destination, start, end, ratio, mode, points, ass=None, ranges=None):
+def render(source, destination, start, end, ratio, mode, points, ass=None, ranges=None, crf=24):
+    metadata = probe(source)
+    stream = next(s for s in metadata["streams"] if s["codec_type"] == "video")
+    size = output_size(stream["width"], stream["height"], ratio)
+    from fractions import Fraction
+    try:
+        source_fps = float(Fraction(stream.get("avg_frame_rate", "30/1")))
+    except (ValueError, ZeroDivisionError):
+        source_fps = 30.0
+    fps = min(source_fps or 30.0, 30.0)
     ranges = ranges or [(0,end-start)]
     filters = []
     if len(ranges) > 1:
@@ -90,35 +119,22 @@ def render(source, destination, start, end, ratio, mode, points, ass=None, range
         video,audio = f'[{v}]',f'[{a}]'
     else:
         video,audio = '[0:v]','[0:a]'
-    vf = 'fps=30,' + framing(ratio,mode,points)
-    # Slow six-percent punch-in, resetting gently every eight seconds.
-    w,h = SIZES[ratio]
-    vf += f",zoompan=z='1+0.03*(1-cos(2*PI*on/240))':x='iw/2-iw/zoom/2':y='(ih-ih/zoom)*.38':d=1:s={w}x{h}:fps=30"
+    # Tracking timestamps follow the same kept ranges as the audio/subtitles.
+    if len(ranges) > 1 and points:
+        remapped, offset = [], 0.
+        for left,right in ranges:
+            prior = [p for p in points if p[0] <= left]
+            if prior:
+                remapped.append((offset, *prior[-1][1:]))
+            remapped.extend((offset+p[0]-left, *p[1:]) for p in points if left < p[0] < right)
+            offset += right-left-.03
+        points = remapped
+    vf = f'fps={fps},' + framing(ratio,mode,points,size)
     if ass:
         safe = str(Path(ass).resolve()).replace('\\','\\\\').replace(':',r'\:').replace("'",r"\'")
         vf += f",ass=filename='{safe}'"
     filters += [f'{video}{vf}[out]',f'{audio}highpass=f=80,acompressor=threshold=0.125:ratio=2:attack=15:release=180,loudnorm=I=-16:TP=-1.5:LRA=11[aout]']
     run_ffmpeg(['ffmpeg','-v','error','-y','-filter_complex_threads','1','-ss',str(start),'-t',str(end-start),'-i',str(source),
         '-filter_complex',';'.join(filters),'-map','[out]','-map','[aout]',
-        '-c:v','libx264','-threads','2','-preset','fast','-crf','22',
-        '-pix_fmt','yuv420p','-r','30','-c:a','aac','-ar','48000','-ac','2','-movflags','+faststart',str(destination)],check=True)
-
-
-def combine(clips, destination, transition=.35):
-    if len(clips) == 1:
-        import shutil
-        shutil.copyfile(clips[0],destination)
-        return
-    durations = [float(probe(p)['format']['duration']) for p in clips]
-    transition = min(transition,min(durations)/4)
-    args = ['ffmpeg','-v','error','-y','-filter_complex_threads','1']
-    for p in clips:
-        args += ['-i',str(p)]
-    filters = [f'[{i}:v]settb=AVTB,setpts=PTS-STARTPTS[v{i}];[{i}:a]asetpts=PTS-STARTPTS[a{i}]' for i in range(len(clips))]
-    v,a,total = 'v0','a0',durations[0]
-    for i in range(1,len(clips)):
-        filters += [f'[{v}][v{i}]xfade=transition=fade:duration={transition}:offset={total-transition}[x{i}]',
-                    f'[{a}][a{i}]acrossfade=d={transition}[s{i}]']
-        v,a,total = f'x{i}',f's{i}',total+durations[i]-transition
-    run_ffmpeg(args+['-filter_complex',';'.join(filters),'-map',f'[{v}]','-map',f'[{a}]',
-        '-c:v','libx264','-threads','2','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(destination)],check=True)
+        '-c:v','libx264','-threads','2','-preset','medium','-crf',str(crf),'-maxrate','2500k','-bufsize','5000k','-profile:v','high','-level','4.1',
+        '-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-ar','44100','-ac','2','-movflags','+faststart',str(destination)],check=True)
