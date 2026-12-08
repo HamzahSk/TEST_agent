@@ -114,6 +114,7 @@ permission `600`, lalu meneruskannya ke `yt-dlp` lewat `--cookies`.
 # pipeline lengkap dengan cookie dari secret/environment
 YTDLP_COOKIES="$(cat cookie.txt)" python -m yt_clipper --url "https://youtu.be/VIDEO_ID" \
   --aspect-ratio 9:16 --crop-mode smart-track --clip-duration 45 --max-clips 3 \
+  --topic "audio mastering" --subtitle-size large \
   --language id --output-dir output/yt-clipper
 
 # unduh saja (video publik)
@@ -130,6 +131,13 @@ python -m yt_clipper download --url "https://youtu.be/VIDEO_ID" \
 # batasi resolusi
 python -m yt_clipper download --url "https://youtu.be/VIDEO_ID" --max-height 720
 ```
+
+`--topic` bersifat opsional; jika kosong, pipeline memilih tema dominan dari
+transkrip. Gunakan `--min-duration` dan `--max-duration` untuk membatasi
+rentang durasi klip. Ukuran subtitle yang tersedia adalah `medium`, `large`
+(default), dan `xlarge`. Jika `SCRIPT_API_ENDPOINT` dan `SCRIPT_API_KEY`
+tersedia di environment runner, endpoint tersebut digunakan untuk reranking
+editorial dan pipeline kembali ke ranking lokal jika layanan tidak tersedia.
 
 Urutan sumber cookie: `--cookies` → env `YTDLP_COOKIES` → env
 `YTDLP_COOKIES_FILE` → tanpa cookie. `--cookies-from-browser` mengambil cookie

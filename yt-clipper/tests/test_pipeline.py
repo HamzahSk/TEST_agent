@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from yt_clipper.smart_crop import crop_box, smooth, expression, subject_center
+from yt_clipper.analyzer import highlights
 from yt_clipper.transcriber import subtitles, stamp
 from yt_clipper.editor import framing, SIZES, probe, render, combine
 from yt_clipper.cli import main
@@ -27,12 +28,42 @@ class UnitTests(unittest.TestCase):
         self.assertAlmostEqual(smooth(.5,.9),.6)
         self.assertIn('if(lt(t',expression([(0,.5,.5),(1,.8,.5)],1))
 
+    def test_long_tracking_expression_is_bounded_and_executable(self):
+        points = [(i * .5, .35 + (i % 9) * .02, .4) for i in range(181)]
+        expr = expression(points, 1)
+        self.assertLessEqual(expr.count('if('), 39)
+        result = subprocess.run([
+            'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+            'testsrc2=size=640x360:rate=30', '-t', '1', '-vf',
+            "crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)':"
+            f"x='max(0,min(iw-ow,iw*({expr})-ow/2))':y='0',scale=1080:1920",
+            '-f', 'null', '-'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_highlights_snap_to_sentences_and_topic(self):
+        segments = [
+            dict(start=0, end=8, text='A random introduction.', words=[dict(start=0,end=8,word='A random introduction.')]),
+            dict(start=10, end=20, text='Why does audio mastering matter?', words=[dict(start=10,end=20,word='Why does audio mastering matter?')]),
+            dict(start=20.4, end=31, text='Audio mastering makes speech clear and consistent.', words=[dict(start=20.4,end=31,word='Audio mastering makes speech clear and consistent.')]),
+            dict(start=31.5, end=35, text='That is the key conclusion.', words=[dict(start=31.5,end=35,word='That is the key conclusion.')]),
+        ]
+        clips = highlights('unused', segments, 40, clip_duration=25, min_duration=20, max_duration=30, max_clips=1, topic='audio mastering')
+        self.assertEqual(len(clips), 1)
+        self.assertGreaterEqual(clips[0]['start'], 9.8)
+        self.assertLessEqual(clips[0]['end'], 31.8)
+        self.assertIn('relevance=', clips[0]['reason'])
+
     def test_subtitles(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)/'subs'
             subtitles([dict(start=0,end=1.25,text='{hi}',words=[dict(start=0,end=1.25,word='hi')])],p,style='karaoke')
             self.assertIn('00:00:01,250',p.with_suffix('.srt').read_text())
-            self.assertIn(r'{\kf125}',p.with_suffix('.ass').read_text())
+            ass = p.with_suffix('.ass').read_text()
+            self.assertIn(r'{\kf125}', ass)
+            self.assertIn('PlayResX: 1080', ass)
+            self.assertIn('PlayResY: 1920', ass)
+            self.assertIn(',76,', ass)
+            self.assertIn(r'\1c&H00D4FF&', ass)
             self.assertEqual(stamp(59.9999),'00:01:00,000')
 
     def test_filters(self):

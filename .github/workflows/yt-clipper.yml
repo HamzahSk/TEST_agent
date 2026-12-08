@@ -25,6 +25,15 @@ on:
         description: Durasi target per klip (detik)
         type: string
         default: '45'
+      topic:
+        description: Topik yang dicari (opsional)
+        type: string
+        default: ''
+      subtitle_size:
+        description: Ukuran subtitle
+        type: choice
+        options: [medium, large, xlarge]
+        default: large
       language:
         description: Bahasa transkripsi
         type: string
@@ -102,13 +111,15 @@ jobs:
           CROP: ${{ inputs.crop_mode }}
           COUNT: ${{ inputs.max_clips }}
           DURATION: ${{ inputs.clip_duration }}
+          TOPIC: ${{ inputs.topic }}
+          SUBTITLE_SIZE: ${{ inputs.subtitle_size }}
           LANGUAGE: ${{ inputs.language }}
           BURN: ${{ inputs.burn_subtitles }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p output/yt-clipper
-          args=(--url "$VIDEO_URL" --aspect-ratio "$ASPECT" --crop-mode "$CROP" --max-clips "$COUNT" --clip-duration "$DURATION" --language "$LANGUAGE" --output-dir output/yt-clipper)
+          args=(--url "$VIDEO_URL" --aspect-ratio "$ASPECT" --crop-mode "$CROP" --max-clips "$COUNT" --clip-duration "$DURATION" --topic "$TOPIC" --subtitle-size "$SUBTITLE_SIZE" --language "$LANGUAGE" --output-dir output/yt-clipper)
           if [[ "$BURN" == true ]]; then args+=(--burn-subtitles); else args+=(--no-burn-subtitles); fi
           if [ -n "${COOKIE_FILE:-}" ]; then args+=(--cookies "$COOKIE_FILE"); else args+=(--no-cookies); fi
           python -m yt_clipper "${args[@]}" 2>&1 | tee output/yt-clipper/console.log

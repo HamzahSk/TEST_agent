@@ -23,7 +23,7 @@ def escape_ass(text):
     return text.replace('\\', '＼').replace('{', '｛').replace('}', '｝').replace('\n', r'\N')
 
 
-def subtitles(segments, prefix, width=1080, height=1920, style='modern'):
+def subtitles(segments, prefix, width=1080, height=1920, style='modern', size='large', box=False):
     prefix = Path(prefix)
     prefix.with_suffix('.json').write_text(json.dumps(segments, ensure_ascii=False, indent=2))
     prefix.with_suffix('.srt').write_text('\n\n'.join(
@@ -32,18 +32,41 @@ def subtitles(segments, prefix, width=1080, height=1920, style='modern'):
 ScriptType: v4.00+
 PlayResX: {width}
 PlayResY: {height}
-WrapStyle: 0
+WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{round(width/23)},&H00FFFFFF,&H0000D7FF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,50,50,{round(height*.09)},1
+Style: Default,DejaVu Sans,{round(height * {'medium':68,'large':76,'xlarge':82}[size]/1920)},&H00FFFFFF,&H0000D4FF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,{3 if box else 1},5,2,2,{round(width*.08)},{round(width*.08)},{round(height*.20)},1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 '''
     events = []
     for s in segments:
-        words = s.get('words', [])
-        text = escape_ass(s['text'])
-        if style == 'karaoke' and words:
-            text = ''.join(r'{\kf' + str(max(1, round((w['end']-w['start'])*100))) + '}' + escape_ass(w['word']) + ' ' for w in words)
-        events.append(f'Dialogue: 0,{stamp(s["start"],True)},{stamp(s["end"],True)},Default,,0,0,0,,{text}')
+        words = s.get('words') or []
+        if not words:
+            parts = s['text'].split()
+            step = (s['end']-s['start'])/max(1,len(parts))
+            words = [dict(word=w,start=s['start']+i*step,end=s['start']+(i+1)*step) for i,w in enumerate(parts)]
+        chunks, chunk = [], []
+        for word in words:
+            if chunk and (len(chunk) == 4 or word['start']-chunk[-1]['end'] > .6 or sum(len(w['word'])+1 for w in chunk)+len(word['word']) > 32):
+                chunks.append(chunk)
+                chunk = []
+            chunk.append(word)
+        if chunk:
+            chunks.append(chunk)
+        for chunk in chunks:
+            for active, word in enumerate(chunk):
+                begin = word['start']
+                finish = min(word['end']+.08, chunk[active+1]['start']) if active+1 < len(chunk) else word['end']
+                if finish <= begin:
+                    continue
+                parts = []
+                for i,w in enumerate(chunk):
+                    # Keep a real karaoke duration while also styling the active word.
+                    duration = max(1, round((w['end'] - w['start']) * 100))
+                    tag = (r'{\kf' + str(duration) + r'}{\1c&H00D4FF&\fscx104\fscy104\t(0,90,\fscx100\fscy100)}'
+                           if i == active else r'{\1c&HFFFFFF&\fscx100\fscy100}')
+                    parts.append(tag+escape_ass(w['word'].strip()))
+                text = ' '.join(parts)
+                events.append(f'Dialogue: 0,{stamp(begin,True)},{stamp(finish,True)},Default,,0,0,0,,{text}')
     prefix.with_suffix('.ass').write_text(header + '\n'.join(events), encoding='utf-8')

@@ -23,8 +23,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--aspect-ratio", choices=("9:16", "16:9", "1:1", "4:5"), default="9:16")
     parser.add_argument("--crop-mode", choices=("smart-track", "center", "blur-pad"), default="smart-track")
     parser.add_argument("--clip-duration", type=float, default=45)
+    parser.add_argument("--min-duration", type=float)
+    parser.add_argument("--max-duration", type=float)
+    parser.add_argument("--topic", default="", help="Topik atau frasa yang diprioritaskan")
     parser.add_argument("--max-clips", type=int, default=3)
     parser.add_argument("--subtitle-style", choices=("modern", "karaoke"), default="karaoke")
+    parser.add_argument("--subtitle-size", choices=("medium", "large", "xlarge"), default="large")
     parser.add_argument("--whisper-model", default="base")
     parser.add_argument("--language", default="id")
     parser.add_argument("--local-model-only", action="store_true")
@@ -96,7 +100,7 @@ def _run_pipeline(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         if args.url:
             _log_cookie_file(cookies, args.cookies_from_browser)
         from .analyzer import highlights
-        from .editor import SIZES, combine, probe, render
+        from .editor import SIZES, combine, probe, render, pacing_ranges, retime_segments
         from .smart_crop import track
         from .transcriber import subtitles, transcribe
         video = args.input
@@ -106,11 +110,14 @@ def _run_pipeline(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
             raise FileNotFoundError(f"Video sumber tidak ditemukan: {video}")
         LOGGER.info("Transcribing %s", video)
         transcript = transcribe(video, args.whisper_model, args.language, args.local_model_only)
-        subtitles(transcript, args.output_dir / "transcript", *SIZES[args.aspect_ratio], args.subtitle_style)
+        subtitles(transcript, args.output_dir / "transcript", *SIZES[args.aspect_ratio], args.subtitle_style, args.subtitle_size)
         duration = float(probe(video)["format"]["duration"])
-        windows = highlights(video, transcript, duration, args.clip_duration, args.max_clips)
+        windows = highlights(video, transcript, duration, args.clip_duration, args.max_clips, topic=args.topic, min_duration=args.min_duration, max_duration=args.max_duration)
         if not windows:
             raise RuntimeError("Tidak ada jendela highlight yang bisa dirender.")
+        (args.output_dir / "highlights.json").write_text(
+            json.dumps(windows, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         clips = []
         for index, window in enumerate(windows, 1):
             start, end = window["start"], window["end"]
@@ -119,10 +126,12 @@ def _run_pipeline(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
                 if segment["start"] < end and segment["end"] > start:
                     shifted.append(dict(start=max(0, segment["start"] - start), end=min(end, segment["end"]) - start, text=segment["text"], words=[dict(start=max(0, word["start"] - start), end=min(end, word["end"]) - start, word=word["word"]) for word in segment.get("words", []) if word["start"] < end and word["end"] > start]))
             prefix = args.output_dir / f"clip-{index:02}"
-            subtitles(shifted, prefix, *SIZES[args.aspect_ratio], args.subtitle_style)
+            ranges = pacing_ranges(video, start, end, shifted)
+            shifted = retime_segments(shifted, start, ranges)
+            subtitles(shifted, prefix, *SIZES[args.aspect_ratio], args.subtitle_style, args.subtitle_size)
             points = track(video, start, end) if args.crop_mode == "smart-track" else []
             prefix.with_suffix(".tracking.json").write_text(json.dumps(points), encoding="utf-8")
-            render(video, prefix.with_suffix(".mp4"), start, end, args.aspect_ratio, args.crop_mode, points, prefix.with_suffix(".ass") if args.burn_subtitles else None)
+            render(video, prefix.with_suffix(".mp4"), start, end, args.aspect_ratio, args.crop_mode, points, prefix.with_suffix(".ass") if args.burn_subtitles else None, ranges)
             clips.append(prefix.with_suffix(".mp4"))
             LOGGER.info("Rendered %s", clips[-1])
         combine(clips, args.output_dir / "combined.mp4")
