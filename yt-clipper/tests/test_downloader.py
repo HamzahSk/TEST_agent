@@ -59,6 +59,60 @@ def test_empty_url_is_rejected(tmp_path):
         downloader.download_video("   ", tmp_path)
 
 
+@pytest.mark.parametrize(
+    "url",
+    ["https://example.com/video", "ftp://youtube.com/video", "https://youtu.be.example/video"],
+)
+def test_non_youtube_url_is_rejected(tmp_path, url):
+    with pytest.raises(DownloadError, match="URL harus berasal dari YouTube"):
+        downloader.download_video(url, tmp_path)
+
+
+def test_browser_cookie_spec_is_forwarded(tmp_path, monkeypatch):
+    captured = {}
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            captured.update(options)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return False
+
+        def extract_info(self, url, download=True):
+            return {"id": "abc", "title": "Contoh", "ext": "mp4"}
+
+        def prepare_filename(self, info):
+            path = tmp_path / "source.mp4"
+            path.write_bytes(b"stub")
+            return str(path)
+
+    fake_module = types.ModuleType("yt_dlp")
+    fake_module.YoutubeDL = FakeYoutubeDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", fake_module)
+    result = downloader.download_video(
+        "https://www.youtube.com/watch?v=abc",
+        tmp_path,
+        cookies_from_browser="chrome:Profile 1:gnomekeyring",
+    )
+    assert captured["cookiesfrombrowser"] == ("chrome", "Profile 1", "gnomekeyring")
+    assert result.cookies_used is True
+
+
+def test_cookie_file_and_browser_are_mutually_exclusive(tmp_path):
+    cookie_file = tmp_path / "cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+    with pytest.raises(DownloadError, match="jangan keduanya"):
+        downloader.download_video(
+            "https://youtu.be/abc",
+            tmp_path,
+            cookies_file=cookie_file,
+            cookies_from_browser="chrome",
+        )
+
+
 def test_missing_cookie_file_is_rejected_before_import(tmp_path):
     with pytest.raises(DownloadError, match="File cookie"):
         downloader.download_video(

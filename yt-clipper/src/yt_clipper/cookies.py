@@ -155,6 +155,7 @@ def resolve_cookie_file(
     *,
     inline_env: str = "YTDLP_COOKIES",
     file_env: str = "YTDLP_COOKIES_FILE",
+    use_env: bool = True,
     domain: str = DEFAULT_DOMAIN,
     directory: str | Path | None = None,
 ) -> Path | None:
@@ -170,9 +171,9 @@ def resolve_cookie_file(
         if not path.is_file():
             raise CookieError(f"File cookie tidak ditemukan: {path}")
         raw = path.read_text(encoding="utf-8")
-    elif os.environ.get(inline_env, "").strip():
+    elif use_env and os.environ.get(inline_env, "").strip():
         raw = os.environ[inline_env]
-    elif os.environ.get(file_env, "").strip():
+    elif use_env and os.environ.get(file_env, "").strip():
         path = Path(os.environ[file_env].strip())
         if not path.is_file():
             raise CookieError(f"File cookie dari {file_env} tidak ditemukan: {path}")

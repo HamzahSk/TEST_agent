@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 DEFAULT_MAX_HEIGHT = 1080
 
@@ -95,6 +96,7 @@ def download_video(
     socket_timeout: int = 30,
     overwrite: bool = False,
     extra_opts: dict[str, Any] | None = None,
+    cookies_from_browser: str | None = None,
 ) -> DownloadResult:
     """Unduh satu video dan kembalikan metadata hasilnya.
 
@@ -103,6 +105,21 @@ def download_video(
     """
     if not url or not url.strip():
         raise DownloadError("URL YouTube kosong.")
+
+    parsed = urlparse(url.strip())
+    hostname = (parsed.hostname or "").lower()
+    if hostname.startswith("www."):
+        hostname = hostname[4:]
+    if parsed.scheme not in {"http", "https"} or hostname not in {
+        "youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+        "youtu.be",
+    }:
+        raise DownloadError("URL harus berasal dari YouTube.")
+
+    if cookies_file is not None and cookies_from_browser is not None:
+        raise DownloadError("Pilih --cookies atau --cookies-from-browser, jangan keduanya.")
 
     cookie_path = Path(cookies_file) if cookies_file else None
     if cookie_path is not None and not cookie_path.is_file():
@@ -135,6 +152,8 @@ def download_video(
     }
     if cookie_path is not None:
         options["cookiefile"] = str(cookie_path)
+    if cookies_from_browser:
+        options["cookiesfrombrowser"] = _parse_browser_spec(cookies_from_browser)
     if extra_opts:
         options.update(extra_opts)
 
@@ -142,11 +161,11 @@ def download_video(
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(url, download=True) or {}
             prepared = Path(ydl.prepare_filename(info))
-    except DownloadError:
-        raise
     except Exception as exc:
         raise DownloadError(
-            explain_failure(str(exc), cookies_used=cookie_path is not None)
+            explain_failure(
+                str(exc), cookies_used=cookie_path is not None or bool(cookies_from_browser)
+            )
         ) from exc
 
     path: Path | None = None
@@ -170,8 +189,36 @@ def download_video(
         duration=_as_float(info.get("duration")),
         width=_as_int(info.get("width")),
         height=_as_int(info.get("height")),
-        cookies_used=cookie_path is not None,
+        cookies_used=cookie_path is not None or bool(cookies_from_browser),
     )
+
+
+def download(
+    url: str,
+    directory: str | Path,
+    *,
+    cookies_file: str | Path | None = None,
+    max_height: int = DEFAULT_MAX_HEIGHT,
+    cookies_from_browser: str | None = None,
+) -> Path:
+    """Kompatibilitas API pipeline lama: unduh dan kembalikan path video."""
+    return download_video(
+        url,
+        directory,
+        cookies_file=cookies_file,
+        max_height=max_height,
+        cookies_from_browser=cookies_from_browser,
+    ).path
+
+
+def _parse_browser_spec(value: str) -> tuple[str, ...]:
+    """Parse ``browser[:profile[:keyring]]`` untuk yt-dlp."""
+    fields = tuple(part.strip() for part in value.split(":") if part.strip())
+    if not fields or len(fields) > 3:
+        raise DownloadError(
+            "Format --cookies-from-browser harus browser[:profile[:keyring]]."
+        )
+    return fields
 
 
 def _as_int(value: Any) -> int | None:

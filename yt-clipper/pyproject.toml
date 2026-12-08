@@ -9,6 +9,10 @@ description = "Downloader YouTube berbasis yt-dlp dengan login cookie untuk yt-c
 requires-python = ">=3.10"
 dependencies = [
   "yt-dlp[default]>=2025.11.12",
+  "faster-whisper>=1.1",
+  "av>=11,<17",
+  "opencv-python-headless>=4.10,<5",
+  "numpy>=1.26",
 ]
 
 [project.optional-dependencies]

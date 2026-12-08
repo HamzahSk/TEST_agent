@@ -4,11 +4,9 @@ Modul ini mengunduh video YouTube lewat `yt-dlp` dan mendukung **cookie login**
 agar unduhan tidak diblokir bot-check (`Sign in to confirm you're not a bot`,
 HTTP 403, batas usia, atau video terbatas).
 
-> Status: yang tersedia di repositori ini baru tahap **downloader** (+ login
-> cookie, CLI, workflow, dan unit test). Tahap transkripsi, analisis highlight,
-> smart crop, dan editor FFmpeg belum ada di worktree ini walaupun sudah
-> dirancang di `prompt.md`. Workflow `.github/workflows/yt-clipper.yml` saat ini
-> menjalankan unduhan dan mengunggah videonya sebagai artifact.
+Pipeline lengkap tersedia: unduhan YouTube, transkripsi Whisper, pemilihan
+highlight, smart crop, subtitle, dan penggabungan klip. Mode `download` tetap
+tersedia untuk menguji unduhan saja.
 
 ## Struktur
 
@@ -113,19 +111,30 @@ permission `600`, lalu meneruskannya ke `yt-dlp` lewat `--cookies`.
 ## Pemakaian CLI
 
 ```bash
-# tanpa cookie (video publik)
+# pipeline lengkap dengan cookie dari secret/environment
+YTDLP_COOKIES="$(cat cookie.txt)" python -m yt_clipper --url "https://youtu.be/VIDEO_ID" \
+  --aspect-ratio 9:16 --crop-mode smart-track --clip-duration 45 --max-clips 3 \
+  --language id --output-dir output/yt-clipper
+
+# unduh saja (video publik)
 python -m yt_clipper download --url "https://youtu.be/VIDEO_ID" --output-dir yt-clipper/output
 
 # dengan cookie dari file / env
 python -m yt_clipper download --url "https://youtu.be/VIDEO_ID" --cookies cookie.txt
 YTDLP_COOKIES="$(cat cookie.txt)" python -m yt_clipper download --url "https://youtu.be/VIDEO_ID"
 
+# lokal: ambil cookie dari browser yang sedang login
+python -m yt_clipper download --url "https://youtu.be/VIDEO_ID" \
+  --cookies-from-browser chrome
+
 # batasi resolusi
 python -m yt_clipper download --url "https://youtu.be/VIDEO_ID" --max-height 720
 ```
 
 Urutan sumber cookie: `--cookies` → env `YTDLP_COOKIES` → env
-`YTDLP_COOKIES_FILE` → tanpa cookie. Hasil unduhan bernama `source.<ext>`
+`YTDLP_COOKIES_FILE` → tanpa cookie. `--cookies-from-browser` mengambil cookie
+langsung dari browser lokal dan tidak digabung dengan sumber cookie lain. Hasil
+unduhan bernama `source.<ext>`
 (maksimal `--max-height`, container MP4, H.264 + AAC bila sumbernya tersedia).
 
 ## Cara kerja cookie
@@ -151,6 +160,7 @@ nama cookie.
 | `Requested format is not available` | Video tidak punya format ≤ `--max-height`. Naikkan nilainya. |
 | `Private video` / `members-only` | Akun pada cookie tidak berhak. Ambil cookie dari akun yang berlangganan. |
 | `yt-dlp belum terpasang` | `python -m pip install -e ./yt-clipper` |
+| `--cookies-from-browser` gagal di GitHub Actions | Browser profile hanya tersedia di mesin tempat browser itu terpasang; gunakan secret `YTDLP_COOKIES` di Actions. |
 | `gh secret set gagal` | Jalankan `gh auth login` dan pastikan punya akses admin ke repo. |
 
 ## Keamanan
