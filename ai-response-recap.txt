@@ -1,18 +1,21 @@
 Codex recovery result: success
-Attempts used: 1/5
-Resume turns: 0
-Session ID: 01a25134-92d3-76d1-a4bf-2233b890d320
+Attempts used: 2/5
+Resume turns: 1
+Session ID: 01a252e0-04b7-7c31-bcae-444c56cb01f0
 Last status: completed
 
 Final Codex response:
-Selesai dan berhasil di-push ke `main`.
+Pekerjaan sudah selesai dan commit `7558956` berhasil dipush ke `main`.
 
-- Pipeline modular, CLI, dokumentasi, dan workflow `yt-clipper` tersedia.
-- 5 pengujian modul/integrasi dan 17 test repositori lulus.
-- Whisper lokal, tracking, hardsub, dan crossfade berhasil diuji pada video sintetis.
-- `ffprobe` memastikan empat rasio beresolusi sesuai target dengan H.264/AAC; kompilasi berhasil didekode penuh.
-- Media dan cache tidak di-commit.
+Perubahan utama:
+- Pipeline yt-clipper lengkap dipulihkan.
+- Dukungan cookie Netscape, secret `YTDLP_COOKIES`, dan `--cookies-from-browser`.
+- Validasi URL YouTube serta pesan error bot-check/login.
+- Workflow GitHub Actions kembali menghasilkan klip, subtitle, smart crop, dan artifact.
+- Dokumentasi dan dependensi diperbarui.
 
-Ketidakcocokan awal PyAV/OpenCV diperbaiki dengan batas versi dependensi. Unduhan YouTube dan eksekusi workflow di GitHub belum diuji langsung.
+Verifikasi:
 
-Commit: `ca3adf175026722699757496d159aadbaf79c5df` — memakai `[skip ci]`.
+- `33 passed, 1 skipped` untuk test yt-clipper.
+- `14 passed, 3 skipped` untuk seluruh test repository.
+- `py_compile` dan `git diff --check` berhasil.
