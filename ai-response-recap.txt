@@ -1,28 +1,12 @@
 Codex recovery result: success
 Attempts used: 2/5
 Resume turns: 1
-Session ID: 01a25383-8716-7341-9532-5c2080d5d88b
+Session ID: 01a25405-dc0a-7a31-8f18-c54fbe890e74
 Last status: completed
 
 Final Codex response:
-Selesai dan sudah di-push ke `main`.
+Perubahan `yt-clipper` sudah di-commit dan di-push ke `main` pada commit `40d106c` (`[skip ci]`); working tree bersih.
 
-Perubahan utama:
+Mode `auto` kini mengunci framing pada wajah yang terdeteksi stabil, mereset smoothing saat scene cut, dan memakai blur-pad saat wajah dominan tidak terdeteksi. Pipeline hanya menghasilkan klip individual, resolusi mengikuti sumber, FPS sumber dipertahankan hingga 30, dan encoding memakai H.264 CRF 24 serta AAC 128 kbps. Workflow dan README juga sudah diperbarui.
 
-- Crop expression dibatasi maksimal 40 keyframe, menghindari FFmpeg exit 234.
-- Error FFmpeg mencatat stderr lengkap.
-- Highlight kini sentence-safe dengan pre/post-roll, topic scoring, hook, kepadatan, closure, anti-overlap, dan fallback LLM deterministik.
-- Ditambahkan `--topic`, durasi minimum/maksimum, dan `--subtitle-size`.
-- Silence trimming, audio mastering, dead-zone tracking, eye-level framing, dan micro-zoom.
-- Subtitle ASS 1080×1920, font 68–82 px, safe zone, outline/shadow, chunk 2–4 kata, active-word highlighting.
-- Workflow dan README diperbarui.
-- Test baru untuk crop panjang, sentence boundary, topic ranking, dan subtitle.
-
-Verifikasi:
-
-- `35 passed, 1 skipped` untuk `yt-clipper/tests`
-- `17 passed` untuk test suite root
-- Smoke render FFmpeg + ffprobe berhasil: H.264 1080×1920
-- Git status bersih
-
-Commit: `80921fc feat(yt-clipper): improve editorial clipping and rendering [skip ci]`
+Verifikasi: **38 test lulus, 1 dilewati** karena memerlukan integrasi Whisper. Render sintetis 45 detik berhasil didekode; `ffprobe` mengonfirmasi H.264 High, AAC 44,1 kHz, 25 FPS, durasi 45 detik, dan resolusi 360×640. Ukuran klip **1,5 MB**. Render tambahan menguji pergantian mode `auto`.
